@@ -1,0 +1,8 @@
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+입력 양자화 자료형: torch.qint8
+첫 번째 합성곱: ConvReLU2d
+마지막 분류층: Linear
+배치 1 | 평균 2.486 ms/배치 | 처리량 402.2 장/초
+배치 1 | 최대 GPU 메모리 134.2 MiB
+배치 8 | 평균 4.570 ms/배치 | 처리량 1750.7 장/초
+배치 8 | 최대 GPU 메모리 199.7 MiB
