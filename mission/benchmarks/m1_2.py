@@ -1,4 +1,4 @@
-from benchmark_utils import load_fp32_resnet50, print_model_info, run_benchmark
+from common.benchmark_utils import load_fp32_resnet50, print_model_info, run_benchmark
 
 
 def main():

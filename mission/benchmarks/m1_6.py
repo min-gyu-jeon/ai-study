@@ -1,5 +1,5 @@
-from benchmark_utils import load_fp32_resnet50, print_model_info, run_benchmark
-from pruning import prune_resnet50
+from common.benchmark_utils import load_fp32_resnet50, print_model_info, run_benchmark
+from common.pruning import prune_resnet50
 
 
 def main():

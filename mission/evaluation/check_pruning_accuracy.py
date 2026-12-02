@@ -1,8 +1,8 @@
 from copy import deepcopy
 
-from accuracy_utils import evaluate_top1, load_validation
-from benchmark_utils import load_fp32_resnet50, print_model_info
-from pruning import prune_resnet50
+from common.accuracy_utils import evaluate_top1, load_validation
+from common.benchmark_utils import load_fp32_resnet50, print_model_info
+from common.pruning import prune_resnet50
 
 
 def main():

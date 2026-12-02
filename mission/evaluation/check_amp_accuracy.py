@@ -2,8 +2,8 @@ from copy import deepcopy
 
 import torch
 
-from accuracy_utils import evaluate_top1, load_validation
-from benchmark_utils import load_fp32_resnet50, print_model_info
+from common.accuracy_utils import evaluate_top1, load_validation
+from common.benchmark_utils import load_fp32_resnet50, print_model_info
 
 
 def main():

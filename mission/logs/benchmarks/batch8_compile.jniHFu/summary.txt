@@ -1,0 +1,4 @@
+baseline 배치 8 지연시간 중앙값: 3.391 ms/배치
+baseline 배치 8 최대 GPU 할당 메모리: 147.0 MiB
+compile 배치 8 지연시간 중앙값: 2.473 ms/배치
+compile 배치 8 최대 GPU 할당 메모리: 134.8 MiB

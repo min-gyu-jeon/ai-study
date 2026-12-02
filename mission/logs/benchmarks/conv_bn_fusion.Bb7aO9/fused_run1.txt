@@ -1,0 +1,9 @@
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+Conv–BatchNorm 합치기: 적용
+배치 1 | 평균 1.680 ms/배치 | 처리량 595.3 장/초
+배치 1 | 최대 GPU 메모리 112.6 MiB
+배치 8 | 평균 5.899 ms/배치 | 처리량 1356.1 장/초
+배치 8 | 최대 GPU 메모리 166.4 MiB

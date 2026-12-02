@@ -2,7 +2,7 @@ import torch
 from torch.ao.quantization import MinMaxObserver, QConfig, convert, prepare
 from torchvision.models.quantization import resnet50
 
-from benchmark_utils import INPUT_SHAPE, RESNET50_WEIGHTS, require_cuda, run_benchmark
+from common.benchmark_utils import INPUT_SHAPE, RESNET50_WEIGHTS, require_cuda, run_benchmark
 
 
 def build_int8_resnet50():

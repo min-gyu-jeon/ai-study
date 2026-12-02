@@ -1,0 +1,104 @@
+배치 8 cuDNN 자동 튜닝 비교
+두 설정 모두 ResNet-50, FP16 AMP, channels_last, 입력 (8, 3, 224, 224)
+기존 벤치마크 순서대로 프로세스마다 배치 1 후 배치 8 실행. 비교에는 배치 8만 사용.
+각 회차 예열 20회, CUDA 이벤트로 순전파 100회 평균, 추가 순전파 1회 최대 GPU 할당량.
+기준선과 자동 튜닝의 각 실행은 별도 프로세스에서 수행.
+
+[기준선 1회]
+$HOME/jeonmingyu/.venv/bin/python -B -u m1_4.py
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+배치 1 | 평균 1.708 ms/배치 | 처리량 585.6 장/초
+배치 1 | 최대 GPU 메모리 108.4 MiB
+배치 8 | 평균 3.873 ms/배치 | 처리량 2065.6 장/초
+배치 8 | 최대 GPU 메모리 147.0 MiB
+
+[자동 튜닝 1회]
+$HOME/jeonmingyu/.venv/bin/python -B -u m1_4_cudnn.py
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+cuDNN 자동 튜닝: 켜짐
+배치 1 | 평균 1.708 ms/배치 | 처리량 585.6 장/초
+배치 1 | 최대 GPU 메모리 108.4 MiB
+배치 8 | 평균 3.421 ms/배치 | 처리량 2338.2 장/초
+배치 8 | 최대 GPU 메모리 147.0 MiB
+
+[기준선 2회]
+$HOME/jeonmingyu/.venv/bin/python -B -u m1_4.py
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+배치 1 | 평균 1.731 ms/배치 | 처리량 577.6 장/초
+배치 1 | 최대 GPU 메모리 108.4 MiB
+배치 8 | 평균 3.497 ms/배치 | 처리량 2287.9 장/초
+배치 8 | 최대 GPU 메모리 147.0 MiB
+
+[자동 튜닝 2회]
+$HOME/jeonmingyu/.venv/bin/python -B -u m1_4_cudnn.py
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+cuDNN 자동 튜닝: 켜짐
+배치 1 | 평균 1.735 ms/배치 | 처리량 576.3 장/초
+배치 1 | 최대 GPU 메모리 108.4 MiB
+배치 8 | 평균 3.774 ms/배치 | 처리량 2119.9 장/초
+배치 8 | 최대 GPU 메모리 147.0 MiB
+
+[기준선 3회]
+$HOME/jeonmingyu/.venv/bin/python -B -u m1_4.py
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+배치 1 | 평균 1.815 ms/배치 | 처리량 551.0 장/초
+배치 1 | 최대 GPU 메모리 108.4 MiB
+배치 8 | 평균 3.584 ms/배치 | 처리량 2232.3 장/초
+배치 8 | 최대 GPU 메모리 147.0 MiB
+
+[자동 튜닝 3회]
+$HOME/jeonmingyu/.venv/bin/python -B -u m1_4_cudnn.py
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+cuDNN 자동 튜닝: 켜짐
+배치 1 | 평균 1.681 ms/배치 | 처리량 594.7 장/초
+배치 1 | 최대 GPU 메모리 108.4 MiB
+배치 8 | 평균 3.581 ms/배치 | 처리량 2233.8 장/초
+배치 8 | 최대 GPU 메모리 147.0 MiB
+
+[기준선 정확도]
+$HOME/jeonmingyu/.venv/bin/python -B -u m1_4_cudnn.py --accuracy --no-cudnn-benchmark
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+cuDNN 자동 튜닝: 꺼짐
+검증 데이터: Imagenette 320px val | 배치 8
+검증 이미지: 3,925장
+Top-1 정답: 3,319장
+Top-1 정확도: 84.56%
+
+[자동 튜닝 정확도]
+$HOME/jeonmingyu/.venv/bin/python -B -u m1_4_cudnn.py --accuracy
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+cuDNN 자동 튜닝: 켜짐
+검증 데이터: Imagenette 320px val | 배치 8
+검증 이미지: 3,925장
+Top-1 정답: 3,317장
+Top-1 정확도: 84.51%
+
+[배치 8 요약]
+지연시간 3회 중앙값: 3.584 → 3.581 ms/배치 (-0.003 ms, -0.08%)
+최대 GPU 할당 메모리 3회 피크 중 최댓값: 147.0 → 147.0 MiB (+0.0 MiB)
+Top-1 정확도: 84.56% (3,319/3,925) → 84.51% (3,317/3,925) (-0.0510%p, -2장)
+로그: $HOME/mission/batch8_cudnn_comparison.txt
