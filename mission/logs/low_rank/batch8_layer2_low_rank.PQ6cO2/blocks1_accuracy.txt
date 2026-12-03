@@ -1,0 +1,6 @@
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+layer2 저랭크 분해: 1개 | 분해층 중간 채널: 64
+배치 8 | Top-1 정확도 84.59% (3,320/3,925장)

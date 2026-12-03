@@ -1,0 +1,9 @@
+ResNet-50 불러오기 완료
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+설정: FP16 AMP + channels_last + torch.compile(default), 저랭크 분해 0개
+/home/deep/jeonmingyu/.venv/lib/python3.14/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+배치 8 | 평균 2.582 ms/배치 | 처리량 3098.2 장/초
+배치 8 | 최대 GPU 메모리 134.8 MiB

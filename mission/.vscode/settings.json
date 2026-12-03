@@ -1,0 +1,15 @@
+{
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.expand": false,
+  "explorer.fileNesting.patterns": {
+    "m1_1.py": "m1_2.py, m1_3.py, m1_4.py, m1_5.py, m1_6.py",
+    "check_batch1_cudnn.py": "check_batch1_compile.py, check_batch1_cuda_graph.py, compare_batch1_cudnn_cuda_graph.py",
+    "check_batch8_compile.py": "m1_4_cudnn.py, check_batch8_compile_low_rank.py, check_batch8_compile_weights.py, check_batch8_v2_compile_modes.py, check_batch8_v2_max_autotune_low_rank.py, check_batch8_v2_compile_cudagraphs.py",
+    "check_low_rank_conv.py": "check_layer2_low_rank_batch8.py",
+    "check_compile_accuracy.py": "check_batch8_compile_accuracy.py",
+    "*_run1.txt": "${capture}_run2.txt, ${capture}_run3.txt, ${capture}_accuracy.txt"
+  },
+  "files.exclude": {
+    "**/__pycache__": true
+  }
+}

@@ -1,0 +1,7 @@
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+사전학습 가중치: IMAGENET1K_V2
+설정: 배치 1 · FP32 + CUDA Graph
+배치 1 | 평균 1.539 ms/배치 | 처리량 649.7 장/초
+배치 1 | 최대 GPU 메모리 98.9 MiB

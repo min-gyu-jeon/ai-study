@@ -1,0 +1,8 @@
+PyTorch 2.15.0+cu132 | CUDA 13.2
+설정: V2 | 입력 (1, 3, 224, 224) | CUDA Graph | fp32
+GPU 이름: NVIDIA RTX 5000 Ada Generation Laptop GPU
+모델 위치: cuda:0
+가중치 자료형: torch.float32
+배치 1 | 평균 1.484 ms/배치 | 처리량 674.1 장/초
+배치 1 | 최대 GPU 메모리 98.9 MiB
+배치 1 | 최대 GPU 예약 메모리 144.0 MiB
