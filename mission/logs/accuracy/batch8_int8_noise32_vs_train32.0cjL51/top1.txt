@@ -1,0 +1,34 @@
+GPU: NVIDIA RTX 5000 Ada Generation Laptop GPU | 가중치: IMAGENET1K_V1
+입력: 3×224×224 | 배치 8 | 보정 32개씩 | 평가: Imagenette val 3,925장
+보정 사진 | n01440764 | 3장 | n01440764_10027.JPEG, n01440764_13806.JPEG, n01440764_3306.JPEG
+보정 사진 | n02102040 | 3장 | n02102040_429.JPEG, n02102040_3597.JPEG, n02102040_963.JPEG
+보정 사진 | n02979186 | 3장 | n02979186_529.JPEG, n02979186_609.JPEG, n02979186_14983.JPEG
+보정 사진 | n03000684 | 3장 | n03000684_25557.JPEG, n03000684_18438.JPEG, n03000684_337.JPEG
+보정 사진 | n03028079 | 3장 | n03028079_9563.JPEG, n03028079_9797.JPEG, n03028079_15848.JPEG
+보정 사진 | n03394916 | 3장 | n03394916_37384.JPEG, n03394916_22083.JPEG, n03394916_30244.JPEG
+보정 사진 | n03417042 | 4장 | n03417042_12145.JPEG, n03417042_6347.JPEG, n03417042_11007.JPEG, n03417042_4173.JPEG
+보정 사진 | n03425413 | 3장 | n03425413_6767.JPEG, n03425413_14507.JPEG, n03425413_20607.JPEG
+보정 사진 | n03445777 | 3장 | n03445777_6759.JPEG, n03445777_8215.JPEG, n03445777_5457.JPEG
+보정 사진 | n03888257 | 4장 | n03888257_9066.JPEG, n03888257_13029.JPEG, n03888257_19499.JPEG, n03888257_11609.JPEG
+기존 m1_5를 원래 함수로 보정합니다.
+/home/deep/jeonmingyu/.venv/lib/python3.14/site-packages/torch/ao/nn/quantized/modules/utils.py:72: UserWarning: torch.quantize_per_tensor, torch.quantize_per_channel and other quantized tensor creation functions that produce tensors with dtype torch.quint8, torch.qint8, and torch.qint32 are deprecated and will be removed in a future PyTorch release. Please see https://github.com/pytorch/pytorch/issues/184982 for more information. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/quantized/Quantizer.cpp:111.)
+  qweight = torch.quantize_per_tensor(
+후보 모델을 Imagenette train 사진으로 보정합니다.
+/home/deep/mission/evaluation/check_batch8_int8_train32_calibration.py:68: DeprecationWarning: torch.ao.quantization is deprecated and will be removed in 2.10. 
+For migrations of users: 
+1. Eager mode quantization (torch.ao.quantization.quantize, torch.ao.quantization.quantize_dynamic), please migrate to use torchao eager mode quantize_ API instead 
+2. FX graph mode quantization (torch.ao.quantization.quantize_fx.prepare_fx,torch.ao.quantization.quantize_fx.convert_fx, please migrate to use torchao pt2e quantization API instead (prepare_pt2e, convert_pt2e) 
+3. pt2e quantization has been migrated to torchao (https://github.com/pytorch/ao/tree/main/torchao/quantization/pt2e) 
+see https://github.com/pytorch/ao/issues/2259 for more details
+  prepare(model, inplace=True)
+/home/deep/mission/evaluation/check_batch8_int8_train32_calibration.py:75: DeprecationWarning: torch.ao.quantization is deprecated and will be removed in 2.10. 
+For migrations of users: 
+1. Eager mode quantization (torch.ao.quantization.quantize, torch.ao.quantization.quantize_dynamic), please migrate to use torchao eager mode quantize_ API instead 
+2. FX graph mode quantization (torch.ao.quantization.quantize_fx.prepare_fx,torch.ao.quantization.quantize_fx.convert_fx, please migrate to use torchao pt2e quantization API instead (prepare_pt2e, convert_pt2e) 
+3. pt2e quantization has been migrated to torchao (https://github.com/pytorch/ao/tree/main/torchao/quantization/pt2e) 
+see https://github.com/pytorch/ao/issues/2259 for more details
+  convert(model, inplace=True)
+두 모델의 Top-1을 비교합니다.
+기존 INT8 · 잡음 32개 보정 | Top-1 43.49% | 정답 1,707/3,925장
+후보 INT8 · train 사진 32장 보정 | Top-1 84.23% | 정답 3,306/3,925장
+후보 − 기존 | Top-1 +40.74%p | 정답 +1,599장

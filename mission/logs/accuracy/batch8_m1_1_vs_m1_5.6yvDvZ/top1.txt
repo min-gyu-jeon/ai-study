@@ -1,0 +1,9 @@
+ResNet-50 불러오기 완료
+/home/deep/jeonmingyu/.venv/lib/python3.14/site-packages/torch/ao/nn/quantized/modules/utils.py:72: UserWarning: torch.quantize_per_tensor, torch.quantize_per_channel and other quantized tensor creation functions that produce tensors with dtype torch.quint8, torch.qint8, and torch.qint32 are deprecated and will be removed in a future PyTorch release. Please see https://github.com/pytorch/pytorch/issues/184982 for more information. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/quantized/Quantizer.cpp:111.)
+  qweight = torch.quantize_per_tensor(
+GPU: NVIDIA RTX 5000 Ada Generation Laptop GPU
+가중치: IMAGENET1K_V1 | INT8 입력 자료형: torch.qint8
+평가 조건: Imagenette val 3,925장 | 배치 8 | 입력 224×224
+m1_1 FP32 | Top-1 84.51% | 정답 3,317/3,925장
+m1_5 INT8 | Top-1 43.49% | 정답 1,707/3,925장
+INT8 − FP32 | 정확도 -41.02%p | 정답 수 -1,610장
