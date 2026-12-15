@@ -1,0 +1,14 @@
+services:
+  ollama:
+    image: ollama/ollama:0.11.10
+    container_name: ollama
+    gpus: all
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_CONTEXT_LENGTH: "8192"
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - models:/root/.ollama
+volumes:
+  models:
