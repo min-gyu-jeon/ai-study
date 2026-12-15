@@ -68,12 +68,16 @@ def load(target):
     return path, raw, notebook, dict(source=source, cells=labels, version=version)
 
 
-def search(project, question):
+def search(project, question, selected=None, browse=False):
     """Rank bounded excerpts within one catalogued project."""
     import re
     files = catalog().get(project) if isinstance(project, str) else None
     if not files or not isinstance(question, str) or not question.strip():
         raise ValueError("프로젝트와 질문을 확인하세요.")
+    if selected:
+        if not set(selected)<=set(files) or len(selected)>6:
+            raise ValueError('파일을 다시 선택하세요. 최대 6개까지 선택할 수 있습니다.')
+        files=selected
     query = question.lower()[:3000]
     terms = set(re.findall(r"[a-z0-9_]{2,}|[가-힣]{2,}", query))
     terms.update(word[:2] for word in list(terms) if '가' <= word[0] <= '힣')
@@ -101,7 +105,7 @@ def search(project, question):
             source = raw.decode()
         except (OSError, UnicodeError):
             continue
-        if not source.strip() or len(source)>80000 or '\0' in source:
+        if (not selected and not source.strip()) or len(source)>80000 or '\0' in source:
             continue
         if re.search(r'-----BEGIN [^\n]*PRIVATE KEY|(?:password|api_key|secret_key|access_token)\s*[:=]\s*["\x27][^"\x27\n]{6,}',source,re.I):
             continue
@@ -114,17 +118,35 @@ def search(project, question):
             part = source[pos:pos+2000].lower()
             score = sum(min(4,part.count(term)) for term in terms)
             chunks.append((score,-pos))
-        score, offset = max(chunks)
+        score, offset = max(chunks,default=(0,0))
         start = max(0, min(-offset-750, len(source)-3800))
         start = source.rfind('\n',0,start)+1 if start else 0
         if -offset-start > 1700:
             start = -offset
         target = dict(project=project,file=name,version=hashlib.sha256(raw).hexdigest())
-        ranked.append((base+score,name,target,source[start:start+3800]))
+        if browse:
+            if query=='*' or query in name.lower() or query in source.lower():
+                ranked.append(name)
+        else:
+            ranked.append((base+score,name,target,source[start:start+(2400 if selected and len(selected)>3 else 3800)]))
+    if browse:
+        return sorted(ranked)
+    if selected and len(ranked)!=len(set(selected)):
+        raise ValueError('선택한 파일이 제외되거나 너무 큽니다.')
     if not ranked:
         raise ValueError("검색 가능한 소스가 없습니다. 노트북은 파일 열기에서 셀을 선택하세요.")
     ranked.sort(key=lambda row:-row[0])
-    return [dict(target=target, excerpt=excerpt) for _,name,target,excerpt in ranked[:3]]
+    return [dict(target=target, excerpt=excerpt) for _,name,target,excerpt in ranked[:6 if selected else 3]]
+
+
+def new_target(project,name):
+    if project not in catalog() or not re.fullmatch(r'[\w-]+(?:/[\w-]+)*\.[a-z]+',name):
+        raise ValueError('새 파일은 기존 폴더 안의 상대 경로로 입력하세요.')
+    path=ROOT/project/name
+    if (path.suffix not in EXTENSIONS-{'.ipynb'} or path.resolve()!=path or not path.parent.is_dir()
+            or path.exists() or path.is_symlink() or set(Path(name).parts)&SKIP):
+        raise ValueError('생성할 수 없는 파일입니다. 경로와 확장자를 확인하세요.')
+    return dict(project=project,file=name,create=True)
 
 
 def proposals(matches, answer):
@@ -147,6 +169,11 @@ def proposals(matches, answer):
             return []
         name, old, new = edit['file'], edit['old'], edit['new']
         hit = next((m for m in matches if m['target']['file']==name),None)
+        if hit and hit['target'].get('create'):
+            if old or name in drafts or not new.strip():
+                return []
+            drafts[name]=dict(target=hit['target'],draft=new)
+            continue
         if not hit or not old.strip() or old not in hit['excerpt'] or old==new:
             return []
         if name not in drafts:
@@ -161,13 +188,17 @@ def proposals(matches, answer):
 
 def apply_batch(drafts, backups, undo=False):
     """Validate all versions before writing, then roll back completed writes on error."""
-    if not drafts or len(drafts) > 3:
+    if not drafts or len(drafts) > 24:
         raise ValueError("적용 가능한 수정안이 없습니다.")
     prepared = []
     for edit in drafts:
         target, draft = edit['target'], edit['draft']
-        path, raw, notebook, info = load(target)
-        if notebook is not None or not target.get('version') or any(p[0]==path for p in prepared):
+        if target.get('create') and not undo:
+            new_target(target['project'],target['file'])
+            path,raw,notebook,info=ROOT/target['project']/target['file'],b'',None,dict(source='')
+        else:
+            path, raw, notebook, info = load(target)
+        if notebook is not None or (not target.get('version') and not target.get('create')) or any(p[0]==path for p in prepared):
             raise ValueError("일괄 변경 대상이 잘못되었습니다.")
         if not undo:
             if not draft.strip() or len(draft)>80000 or '\0' in draft:
@@ -179,7 +210,7 @@ def apply_batch(drafts, backups, undo=False):
                     compile(draft, path.name, 'exec', dont_inherit=True)
                 except SyntaxError as exc:
                     raise ValueError(f"{path.name} {exc.lineno}행 구문 오류 · {exc.msg}") from exc
-        updated = draft.encode()
+        updated = None if undo and target.get('create') else draft.encode()
         if updated == raw:
             raise ValueError("변경된 내용이 없습니다.")
         prepared.append((path,target,raw,updated))
@@ -189,13 +220,21 @@ def apply_batch(drafts, backups, undo=False):
     for i, (path,target,raw,updated) in enumerate(prepared):
         backup = directory/str(i)
         backup.write_bytes(raw)
-        records.append(dict(backup=str(backup), target=dict(target,version=hashlib.sha256(updated).hexdigest())))
+        records.append(dict(backup=str(backup), target=dict(target,version=hashlib.sha256(updated or b'').hexdigest())))
 
     def replace(path, target, content):
+        if content is None:
+            load(target)
+            path.unlink()
+            return
         with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
             temp = Path(tmp.name)
         try:
             temp.write_bytes(content)
+            if target.get('create') and not target.get('version'):
+                new_target(target['project'],target['file'])
+                os.link(temp,path)
+                return
             temp.chmod(stat.S_IMODE(path.stat().st_mode))
             load(target)
             temp.replace(path)
@@ -210,9 +249,15 @@ def apply_batch(drafts, backups, undo=False):
     except Exception as exc:
         failed = []
         for i in reversed(range(done)):
-            path,_,raw,_ = prepared[i]
+            path,original,raw,_ = prepared[i]
             try:
-                replace(path,records[i]['target'],raw)
+                if original.get('create'):
+                    if undo:
+                        replace(path,dict(original,version=None),raw)
+                    else:
+                        replace(path,records[i]['target'],None)
+                else:
+                    replace(path,records[i]['target'],raw)
             except Exception:
                 failed.append(path.name)
         if failed:

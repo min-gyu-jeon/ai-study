@@ -1,0 +1,50 @@
+[
+  {
+    "model": "gemma",
+    "thinking": false,
+    "passed": 3,
+    "mean": 0.58,
+    "roles": [
+      "기획",
+      "검토",
+      "총괄"
+    ]
+  },
+  {
+    "model": "gemma",
+    "thinking": true,
+    "passed": 6,
+    "mean": 11.67,
+    "roles": [
+      "기획",
+      "조사",
+      "개발",
+      "디자인",
+      "검토",
+      "총괄"
+    ]
+  },
+  {
+    "model": "qwen",
+    "thinking": false,
+    "passed": 2,
+    "mean": 4.78,
+    "roles": [
+      "기획",
+      "조사"
+    ]
+  },
+  {
+    "model": "qwen",
+    "thinking": true,
+    "passed": 5,
+    "mean": 8.86,
+    "roles": [
+      "기획",
+      "조사",
+      "디자인",
+      "검토",
+      "총괄"
+    ]
+  }
+]

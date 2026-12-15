@@ -1,0 +1,425 @@
+:root {
+  --paper5: white;
+  --accent5: #e2f3ea;
+}
+[data-theme="dark"] {
+  --paper5: #1a2226;
+  --accent5: #213f39;
+}
+.recents {
+  overflow: auto;
+  min-height: 100px;
+}
+.recents button {
+  width: 100%;
+  text-align: left;
+}
+.recents small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+article.workspace5 {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+.workspace5 > .error,
+.workspace5 > .toast {
+  position: fixed;
+  z-index: 3;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--paper5);
+}
+.work5 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(255px, 23vw, 350px);
+  height: calc(100dvh - 66px);
+  min-height: 625px;
+}
+.center5 {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  padding: 16px clamp(12px, 2vw, 36px);
+  gap: 12px;
+}
+.center5 .pixelOffice {
+  flex: none;
+  width: 100%;
+  margin: 0 auto;
+  max-width: min(940px, 97vh);
+}
+.center5 .gameInfo {
+  display: none;
+}
+.center5 .gameBar {
+  padding: 5px 10px;
+  gap: 6px;
+}
+.center5 .gameBar button {
+  font-size: 12px;
+  padding: 4px;
+}
+.bubble5 {
+  position: absolute;
+  top: 4%;
+  transform: translateX(-50%);
+  background: #fff9db;
+  color: #27253e;
+  border: 2px solid #27253e;
+  max-width: 36%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: bold;
+  pointer-events: none;
+}
+.log5 {
+  flex: 1;
+  min-height: 90px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 5px 12px;
+  scrollbar-width: thin;
+}
+.turn5 {
+  max-width: 840px;
+  margin: 0 auto 22px;
+}
+.turn5 p {
+  color: inherit;
+  white-space: pre-wrap;
+}
+.turn5 summary {
+  font-size: 13px;
+  color: var(--mute);
+  padding: 5px;
+}
+.turn5 details {
+  padding-left: 8px;
+}
+.mine5 {
+  margin: 8px 0 16px auto;
+  background: var(--accent5);
+  max-width: 80%;
+  border-radius: 18px 18px 3px 18px;
+  padding: 12px 17px;
+  width: fit-content;
+  white-space: pre-wrap;
+}
+.welcome5 {
+  margin: 3vh auto 0;
+  text-align: center;
+}
+.welcome5 svg {
+  width: 30px;
+  height: 30px;
+  color: var(--green);
+}
+.welcome5 p {
+  margin: 6px 0;
+  font-size: 14px;
+}
+.compose5 {
+  position: relative;
+  max-width: 940px;
+  margin: auto auto 0;
+  width: 100%;
+  flex: none;
+}
+.compose5 .composer {
+  margin: 0;
+  padding: 10px 15px;
+  overflow: auto;
+  max-height: 39dvh;
+}
+.compose5 textarea {
+  min-height: 42px;
+  height: 48px;
+  margin: 5px 0;
+  font-size: 15px;
+}
+.compose5 .controls {
+  gap: 4px;
+}
+.compose5 .controls > button:not(.send) {
+  padding: 6px;
+}
+.compose5 .controls .send {
+  margin-left: auto;
+  padding: 8px 11px;
+}
+.compose5 .pick select {
+  max-width: 175px;
+}
+.attach5 {
+  background: var(--paper5);
+  position: absolute;
+  bottom: 55px;
+  left: 8px;
+  max-height: 32vh;
+  overflow: auto;
+  padding: 12px;
+  width: min(365px, 95%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 4px 26px #1112;
+  z-index: 2;
+}
+.attach5 label {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.rail5 {
+  overflow: auto;
+  min-width: 0;
+  background: var(--paper5);
+  border-left: 1px solid var(--line);
+  padding: 24px 20px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.rail5 h2,
+.dialog5 h2,
+.profile5,
+.meter5 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 17px;
+  margin: 0 0 15px;
+}
+.rail5 strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rail5 p {
+  font-size: 13px;
+  margin: 6px 0 15px;
+}
+.rail5 em {
+  font-size: 12px;
+}
+.rail5 hr {
+  margin: 24px 0 18px;
+}
+.rail5 > button {
+  width: 100%;
+  border: 1px solid var(--line);
+  margin-top: 9px;
+}
+.stage5 {
+  display: flex;
+  gap: 10px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.stage5 b,
+.meter5 {
+  color: var(--green);
+}
+.meter5 {
+  font-size: 13px;
+}
+.meter5 progress {
+  width: 100%;
+  accent-color: var(--green);
+}
+.profile5 {
+  font-size: 12px;
+  margin: 0;
+  justify-content: flex-start;
+}
+.profile5 button {
+  margin-left: auto;
+}
+.dialog5 {
+  color: inherit;
+  background: var(--paper5);
+  width: min(880px, 94%);
+  max-height: 88dvh;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.dialog5::backdrop {
+  background: #0c172a70;
+}
+.dialog5 h2 {
+  position: sticky;
+  top: -20px;
+  background: var(--paper5);
+  z-index: 1;
+}
+.dialog5 iframe {
+  width: 100%;
+  height: 60vh;
+  background: white;
+  border: 1px solid var(--line);
+  margin-top: 12px;
+}
+.dialog5 pre,
+.rail5 pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.dialog5 select {
+  max-width: 100%;
+  color: inherit;
+  background: var(--paper5);
+}
+@media (max-width: 1050px) {
+  .work5 {
+    grid-template-columns: minmax(0, 1fr) 228px;
+  }
+  .rail5 {
+    padding: 16px 12px;
+  }
+  .compose5 .pick select {
+    max-width: 145px;
+  }
+  .center5 .gameBar strong {
+    font-size: 12px;
+  }
+}
+@media (max-width: 820px) {
+  .work5 {
+    height: calc(100dvh - 56px);
+  }
+}
+@media (max-width: 740px) {
+  .work5 {
+    display: block;
+    height: auto;
+  }
+  .center5 {
+    height: calc(100dvh - 56px);
+    min-height: 555px;
+    padding: 10px;
+    gap: 6px;
+  }
+  .rail5 {
+    border-top: 1px solid var(--line);
+    border-left: none;
+  }
+  .center5 .gameBar .motionKey {
+    font-size: 10px;
+  }
+  .center5 .gameBar {
+    padding: 4px;
+    gap: 3px;
+  }
+  .center5 .gameBar span {
+    font-size: 10px;
+  }
+  .compose5 .composer {
+    padding: 8px;
+  }
+  .compose5 .controls .send {
+    font-size: 12px;
+    padding: 7px;
+  }
+  .compose5 .pick select {
+    max-width: 125px;
+    font-size: 12px;
+  }
+  .compose5 .controls {
+    gap: 0;
+  }
+}
+.meter5 {
+  white-space: nowrap;
+}
+.meter5 progress {
+  min-width: 0;
+  flex: 1;
+}
+.compose5 .composer .pick select {
+  padding: 7px 28px 7px 32px;
+  text-overflow: ellipsis;
+}
+.rail5 em[data-state="검토 대기"] {
+  background: #ffdf88;
+  color: #513700;
+}
+.rail5 em:is([data-state="오류"], [data-state="보류"]) {
+  background: #ffddda;
+  color: #9f2719;
+}
+.rail5 em[data-state="진행 중"] {
+  color: var(--active);
+  background: var(--active-bg);
+}
+.work5 .stage5 b {
+  color: var(--green);
+}
+.workspace5 .rail5 .solid {
+  background: var(--green);
+  color: var(--paper5);
+}
+.compose5 .composer:has(.configRows) {
+  position: absolute;
+  bottom: 100%;
+  width: 100%;
+  max-height: 65dvh;
+  z-index: 2;
+}
+.compose5:has(.configRows) {
+  min-height: 38px;
+}
+.compose5 .composer:has(.configRows) .tabs:first-child {
+  position: sticky;
+  top: -10px;
+  background: var(--paper5);
+  z-index: 2;
+}
+@media (max-width: 740px) {
+  .compose5 .composer .pick select {
+    padding-inline: 21px;
+  }
+  .compose5 .pick svg {
+    left: 4px;
+    width: 14px;
+  }
+  .compose5 .pick svg:last-child {
+    left: auto;
+    right: 4px;
+  }
+}
+.mobileStatus5 {
+  display: none;
+}
+@media (max-width: 740px) {
+  .mobileStatus5 {
+    display: flex;
+    background: var(--accent5);
+  }
+}
+.handoff5 {
+  border-left: 3px solid var(--green);
+  padding: 3px 10px;
+  margin: 8px 0;
+}
+.handoff5 small {
+  font-size: 13px;
+  line-height: 1.8;
+}
+.rail5 > button.solid,
+.rail5 > button.red {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 0 0 5px var(--paper5);
+}
+.rail5 > button.red {
+  background: var(--attention-bg);
+}

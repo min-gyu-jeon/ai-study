@@ -1,0 +1,4 @@
+{"model": "gemma", "case": 1, "generated": 16, "rate": 29.450454518681404, "first": 0.403, "elapsed": 0.912, "complete": true, "text": "목요일에 겹치는 업무는 시안과 검토입니다."}
+{"model": "gemma", "case": 2, "generated": 45, "rate": 29.971322893322526, "first": 0.4, "elapsed": 1.869, "complete": true, "text": "예산을 2만 원 늘려 총 12만 원에서 A와 B의 비용인 11만 원을 사용하면, 한 달 뒤 남은 예산은 1만 원입니다."}
+{"model": "gemma", "case": 3, "generated": 11, "rate": 29.77989678287775, "first": 0.419, "elapsed": 0.755, "complete": true, "text": "지금 하루가 맡은 일은 개발입니다."}
+{"model": "gemma", "case": 4, "generated": 24, "rate": 30.012161449770083, "first": 0.367, "elapsed": 1.134, "complete": true, "text": "이번 주에는 새 기능 개발과 결제 오류 수정을 제외하고, 로그인 오류 해결에만 집중하겠습니다."}

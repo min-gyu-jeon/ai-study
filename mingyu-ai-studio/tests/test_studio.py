@@ -100,9 +100,28 @@ class StudioTests(unittest.TestCase):
 
     def test_delegated_answer(self):
         job=dict(id='demo',time=1,title='test',mode='질문',project='',route=[5],models=['test']*6,answers=[])
+        job.update(codexModel="example",effort="high")
         with patch.object(main.manager,'decide',side_effect=[('research','조사'),('hold','교정 결과')]) as codex, \
              patch.object(main.team,'models',return_value=['test']),patch.object(main.team,'ask',return_value='초안'):
             main.execute(job,[])
         self.assertEqual(job['route'],[5,1,5])
         self.assertEqual(codex.call_args.args[0]['리서처'],'초안')
         self.assertEqual(job['final'],'교정 결과')
+        self.assertEqual([c.kwargs for c in codex.call_args_list], [
+            dict(model='example',effort='high'),
+            dict(model='example',effort='high',final=True)])
+
+    def test_cli_options(self):
+        def run(args, **kwargs):
+            self.assertEqual(args[args.index('--model')+1], 'example')
+            self.assertEqual(args[args.index('-c')+1], 'model_reasoning_effort="medium"')
+            Path(args[args.index('--output-last-message')+1]).write_text('{"decision":"direct","text":"ok"}')
+            return main.manager.subprocess.CompletedProcess(args,0)
+        with patch.object(main.manager,'CLI','codex'), patch.object(main.manager.subprocess,'run',side_effect=run):
+            self.assertEqual(main.manager.decide({},model='example',effort='medium'),('direct','ok'))
+
+    def test_unknown_codex_model(self):
+        with patch.object(main.manager,'catalog',return_value={}):
+            with self.assertRaises(main.HTTPException) as error:
+                main.create(main.Task(title='test',codexModel='invalid'))
+            self.assertEqual(error.exception.status_code,400)

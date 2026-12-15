@@ -1,0 +1,81 @@
+.team7 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.team7 article,
+.versions7 article,
+.models7,
+.brief7,
+.auto7 {
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 12px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.growth7 {
+  display: grid;
+  gap: 4px;
+  font-weight: 400;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin-top: 5px;
+}
+.growth7 progress {
+  width: 100%;
+  height: 7px;
+  accent-color: #239d82;
+}
+.models7,
+.versions7,
+.brief7[open] {
+  display: grid;
+  gap: 9px;
+  margin-top: 8px;
+}
+.versions7 button {
+  margin: 4px;
+}
+.brief7 summary,
+.auto7 summary {
+  font-weight: 650;
+  cursor: pointer;
+  font-size: 13px;
+}
+.auto7 {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.auto7[open] {
+  max-height: 215px;
+  overflow: auto;
+}
+.auto7 label,
+.auto7 small {
+  display: block;
+  margin: 7px 0;
+}
+.auto7 select {
+  max-width: 100%;
+}
+.rail5 .route7 {
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  padding: 8px 0;
+}
+.bubble5.warn7 {
+  background: #ffdfd8;
+  color: #96251c;
+}
+.bubble5.ok7 {
+  background: #c5f6d2;
+  color: #145432;
+}
+@media (max-width: 600px) {
+  .compose5 .tabs button {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+}

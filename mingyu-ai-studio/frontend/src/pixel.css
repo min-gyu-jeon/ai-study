@@ -1,0 +1,366 @@
+.desk4.gameDesk {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+}
+.gameDesk .side4 .sub {
+  margin-top: 20px;
+}
+.pixelOffice {
+  --shell: #22233b;
+  --bright: #ffe494;
+  --outline: #17172e;
+  --mint: #76edcb;
+  --dialog: #323454;
+  border: 3px solid var(--outline);
+  border-radius: 10px;
+  background: var(--shell);
+  color: #fbf6e5;
+  box-shadow:
+    0 4px 0 #13132b30,
+    inset 0 0 0 2px #575c78;
+  margin: 0 auto 18px;
+  max-width: 940px;
+  overflow: hidden;
+  isolation: isolate;
+}
+.pixelOffice[data-flag="warn"] {
+  --mint: #ffb184;
+}
+.pixelOffice[data-flag="wait"] {
+  --mint: #fada86;
+}
+.pixelOffice[data-flag="replay"] {
+  --mint: #9fc9ff;
+}
+.pixelOffice button {
+  font-weight: 650;
+  font-size: 13px;
+  color: #fcf8ec;
+  border-radius: 4px;
+  line-height: 1.45;
+}
+.pixelOffice button:hover:not(:disabled) {
+  background: #494c70;
+  color: white;
+}
+.pixelOffice button:focus-visible {
+  outline: 2px solid #ffd778;
+  outline-offset: -2px;
+}
+.pixelOffice .gameBar,
+.gameBar strong,
+.gameKeys,
+.trackMeta,
+.speech {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gameBar {
+  padding: 9px 13px;
+  border-bottom: 3px solid var(--outline);
+  background: #343656;
+  box-shadow: inset 0 2px #636582;
+}
+.gameBar strong {
+  color: var(--bright);
+  font-size: 15px;
+  letter-spacing: 0.2px;
+}
+.gameGem {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  box-shadow:
+    inset 3px 3px #fff5ac,
+    inset -3px -3px #dd873c,
+    0 0 0 2px #181830;
+  background: #ffc452;
+  transform: rotate(45deg);
+  margin-left: 4px;
+}
+.gameBar span {
+  font-weight: bold;
+  font-size: 13px;
+  color: var(--mint);
+  padding-left: 8px;
+  border-left: 1px solid #656888;
+}
+.gameBar .motionKey {
+  margin-left: auto;
+  padding: 3px 5px;
+  color: #e2e4f8;
+  font-size: 12px;
+}
+.pixelOffice canvas {
+  width: 100%;
+  image-rendering: pixelated;
+  cursor: pointer;
+  display: block;
+}
+.crew {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  background: #1c1e35;
+  padding: 0 5px;
+  gap: 2px;
+}
+.crew button {
+  padding: 7px 0;
+  border-radius: 0;
+  border-top: 3px solid var(--badge);
+  color: #e4e4f4;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.crew .atDesk,
+.crew button[aria-pressed="true"] {
+  background: var(--badge);
+  color: #172039;
+}
+.deskInfo {
+  background: var(--panel);
+  color: var(--mute);
+  padding: 0 8px;
+}
+.gameInfo {
+  padding: 12px 15px 14px;
+}
+.speech {
+  background: var(--dialog);
+  border: 2px solid #676b8e;
+  box-shadow:
+    0 0 0 2px #15182e,
+    inset 0 0 0 2px #292a48;
+  padding: 10px 14px;
+  gap: 15px;
+  min-height: 70px;
+}
+.speech strong {
+  color: var(--bright);
+  font-size: 14px;
+}
+.speech p {
+  margin: 3px 0 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #fffdf3;
+}
+.pixelIcon {
+  width: 26px;
+  height: 21px;
+  background: #ffcd62;
+  box-shadow:
+    0 3px #a56949,
+    0 0 0 3px #18172c,
+    inset 0 3px #fff1af;
+  position: relative;
+  flex: none;
+}
+.pixelIcon:before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 0;
+  width: 13px;
+  height: 5px;
+  background: #ffce69;
+  box-shadow: 0 -2px #191931;
+}
+.pixelIcon:after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 6px;
+  width: 4px;
+  height: 5px;
+  background: #36263b;
+  box-shadow: 10px 0 #36263b;
+}
+.trackMeta {
+  margin: 12px 0 8px;
+  font:
+    700 12px/1.6 ui-monospace,
+    monospace;
+  color: #e4e7ff;
+}
+.lifeBar {
+  flex: 1;
+  display: flex;
+  gap: 3px;
+  background: #10122a;
+  padding: 3px;
+  height: 16px;
+}
+.lifeBar i {
+  flex: 1;
+  background: #414562;
+}
+.lifeBar .lit {
+  background: var(--mint);
+  box-shadow:
+    inset 0 2px #ffffff80,
+    inset 0 -3px #13183638;
+}
+.lifeBar .now {
+  background: var(--bright);
+}
+.gamePath {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: #6a7195 var(--shell);
+  padding-bottom: 5px;
+}
+.gamePath button {
+  flex: 1 0 auto;
+  gap: 5px;
+  font-size: 12px;
+  padding: 5px 7px;
+  background: #30334d;
+  border: 1px solid #555a79;
+}
+.gamePath button:disabled {
+  opacity: 1;
+  color: #c1c7e0;
+}
+.gamePath button.passed {
+  border-color: #478975;
+  color: #9af3d9;
+  background: #254342;
+}
+.gamePath button[aria-pressed="true"] {
+  background: #ffe29a;
+  color: #352a23;
+  border-color: #ffc94b;
+}
+.gamePath small {
+  margin: 0;
+  color: inherit;
+  font: 700 11px monospace;
+}
+.gameKeys {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+.gameKeys button {
+  padding: 7px 11px;
+  background: #414569;
+  box-shadow:
+    inset 0 2px #5f658d,
+    0 3px #14162b;
+}
+.gameKeys .playGame {
+  background: #ffda79;
+  color: #372327;
+  box-shadow:
+    inset 0 2px #fff4ab,
+    0 3px #b97742;
+  margin-right: auto;
+}
+.gameKeys small {
+  color: var(--mint);
+  margin: 0;
+  font-weight: 700;
+}
+@media (max-width: 1120px) {
+  .desk4.gameDesk {
+    grid-template-columns: 1fr;
+  }
+  .gameDesk .side4 {
+    margin-top: 0;
+  }
+  .gameDesk.liveDesk .side4 {
+    display: contents;
+  }
+  .liveDesk .pixelOffice {
+    order: -2;
+    width: 100%;
+  }
+  .liveDesk .side4 > .chatHead {
+    order: -3;
+    margin-bottom: 0;
+  }
+}
+@media (max-width: 700px) {
+  .pixelOffice .gameBar {
+    gap: 6px;
+    padding: 8px;
+  }
+  .gameBar strong {
+    font-size: 13px;
+  }
+  .gameBar .motionKey {
+    font-size: 11px;
+    padding: 2px;
+  }
+  .gameBar span {
+    font-size: 12px;
+  }
+  .gameInfo {
+    padding: 10px;
+  }
+  .speech {
+    padding: 8px 10px;
+  }
+  .speech p,
+  .speech strong {
+    font-size: 13px;
+  }
+  .crew button {
+    font-size: 12px;
+  }
+  .viewTabs button:last-child:nth-child(5) {
+    grid-column: 1/-1;
+  }
+  .gamePath button {
+    font-size: 12px;
+  }
+}
+.lifeBar i,
+.gameGem {
+  border-radius: 0;
+}
+.lifeBar i {
+  width: auto;
+  height: auto;
+}
+.pixelIcon,
+.pixelIcon:before {
+  background: var(--face);
+}
+.pixelOffice .deskInfo .person select {
+  max-width: 100%;
+}
+.pixelOffice .deskInfo button {
+  color: var(--green);
+}
+.pixelOffice .gamePath button:not(:disabled):hover {
+  background: #536586;
+  color: white;
+}
+.pixelOffice .crew button:hover {
+  color: white;
+}
+.pixelOffice .crew button.atDesk:hover {
+  background: var(--badge);
+  color: #14172a;
+}
+@media (min-width: 1121px) {
+  .gameDesk .side4 .staff {
+    font-size: 12px;
+  }
+}
+.artifact iframe{display:block;width:100%;height:460px;border:1px solid var(--line);margin-top:12px;background:white}
+.autopilotPlan{margin:0 0 16px}.autopilotPlan>div{display:grid;grid-template-columns:1fr auto;gap:4px 14px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.autopilotPlan small{grid-column:1/-1;color:var(--mute)}.autopilotPlan span{font-size:13px;color:var(--green)}

@@ -1,0 +1,8 @@
+{"model": "exa", "case": 1, "generated": 15, "rate": 30.8236972584523, "first": 0.193, "elapsed": 0.648, "complete": true, "text": "목요일에는 **개발**과 **시안** 업무가 겹칩니다."}
+{"model": "exa", "case": 2, "generated": 14, "rate": 30.927197377373666, "first": 0.207, "elapsed": 0.627, "complete": true, "text": "한 달 뒤 남은 예산은 1만 원이야."}
+{"model": "exa", "case": 3, "generated": 10, "rate": 30.73571045594719, "first": 0.2, "elapsed": 0.493, "complete": true, "text": "하루는 기획을 맡고 있어."}
+{"model": "exa", "case": 4, "generated": 10, "rate": 30.67547393607231, "first": 0.191, "elapsed": 0.484, "complete": true, "text": "이번 주에는 로그인 오류만 수정한다."}
+{"model": "qwen", "case": 1, "generated": 67, "rate": 22.94776566993394, "first": 2.067, "elapsed": 4.943, "complete": true, "text": "시안과 개발이 서로 바뀌고 검토가 하루 앞당겨지면, 목요일에 시안(기존 개발 슬롯)과 개발(기존 시안 슬롯)이 함께 진행되며, 검토도 화요일에서 목요일로 당겨져 세 업무가 모두 목요일에 겹치게 됩니다."}
+{"model": "qwen", "case": 2, "generated": 39, "rate": 29.238596178053815, "first": 1.371, "elapsed": 2.67, "complete": true, "text": "예산이 12만 원이 되고 A(4만 원)와 B(7만 원)를 모두 쓰면 한 달 뒤 남은 예산은 1만 원입니다."}
+{"model": "qwen", "case": 3, "generated": 10, "rate": 17.206603512058965, "first": 1.158, "elapsed": 1.681, "complete": true, "text": "하루는 검토를 맡고 있습니다."}
+{"model": "qwen", "case": 4, "generated": 10, "rate": 20.28420423939869, "first": 1.366, "elapsed": 1.81, "complete": true, "text": "이번 주에는 로그인 오류만 수정한다."}
