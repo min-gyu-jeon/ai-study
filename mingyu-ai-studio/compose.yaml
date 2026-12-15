@@ -1,0 +1,40 @@
+name: mingyu-studio
+services:
+  qwen4:
+    image: ollama/ollama:0.40.21
+    restart: unless-stopped
+    gpus: all
+    ports:
+      - "127.0.0.1:11442:8080"
+    volumes:
+      - weights:/models:ro
+      - compat:/compat:ro
+    environment:
+      LD_LIBRARY_PATH: /compat:/usr/lib/ollama/cuda_v12:/usr/lib/ollama:/usr/local/nvidia/lib64
+      GGML_BACKEND_PATH: /usr/lib/ollama/cuda_v12/libggml-cuda.so
+    entrypoint: /usr/lib/ollama/llama-server
+    command:
+      - --model
+      - /models/models/blobs/sha256-daea797ee6a0390bb39e5326cc8655400d2adaff038a9ef663991723546af1f5
+      - --alias
+      - qwen4:35b-a3b-q4_K_M
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -ngl
+      - "99"
+      - -c
+      - "16384"
+      - -np
+      - "1"
+      - --reasoning
+      - "off"
+      - --no-webui
+volumes:
+  weights:
+    external: true
+    name: mingyu-q4-speed-data
+  compat:
+    external: true
+    name: mingyu-speed-compat
