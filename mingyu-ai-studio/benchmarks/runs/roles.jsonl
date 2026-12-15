@@ -1,0 +1,24 @@
+{"model": "qwen", "thinking": false, "observed": false, "seconds": 1.801, "tokens": 7, "answer": "로그인, 검색, 결제", "stop": "stop", "role": "기획", "ok": true}
+{"model": "qwen", "thinking": true, "observed": true, "seconds": 5.995, "tokens": 119, "answer": "로그인, 검색, 결제", "stop": "stop", "role": "기획", "ok": true}
+{"model": "qwen", "thinking": true, "observed": true, "seconds": 6.48, "tokens": 129, "answer": "A/2", "stop": "stop", "role": "조사", "ok": true}
+{"model": "qwen", "thinking": false, "observed": false, "seconds": 0.459, "tokens": 4, "answer": "A/2", "stop": "stop", "role": "조사", "ok": true}
+{"model": "qwen", "thinking": false, "observed": false, "seconds": 11.443, "tokens": 364, "answer": "", "stop": "stop", "role": "개발", "ok": false}
+{"model": "qwen", "thinking": true, "observed": true, "seconds": 3.129, "tokens": 90, "answer": "6", "stop": "stop", "role": "개발", "ok": false}
+{"model": "qwen", "thinking": true, "observed": true, "seconds": 20.483, "tokens": 560, "answer": "3/112", "stop": "stop", "role": "디자인", "ok": true}
+{"model": "qwen", "thinking": false, "observed": false, "seconds": 3.349, "tokens": 106, "answer": "", "stop": "stop", "role": "디자인", "ok": false}
+{"model": "qwen", "thinking": false, "observed": false, "seconds": 7.236, "tokens": 183, "answer": "", "stop": "stop", "role": "검토", "ok": false}
+{"model": "qwen", "thinking": true, "observed": true, "seconds": 10.742, "tokens": 320, "answer": "18", "stop": "stop", "role": "검토", "ok": true}
+{"model": "qwen", "thinking": true, "observed": true, "seconds": 6.313, "tokens": 129, "answer": "13", "stop": "stop", "role": "총괄", "ok": true}
+{"model": "qwen", "thinking": false, "observed": false, "seconds": 4.408, "tokens": 179, "answer": "", "stop": "stop", "role": "총괄", "ok": false}
+{"model": "gemma", "thinking": false, "observed": false, "seconds": 0.545, "tokens": 9, "answer": "로그인,검색,결제", "stop": "stop", "role": "기획", "ok": true}
+{"model": "gemma", "thinking": true, "observed": true, "seconds": 8.115, "tokens": 234, "answer": "로그인, 검색, 결제", "stop": "stop", "role": "기획", "ok": true}
+{"model": "gemma", "thinking": true, "observed": true, "seconds": 6.97, "tokens": 194, "answer": "A/2", "stop": "stop", "role": "조사", "ok": true}
+{"model": "gemma", "thinking": false, "observed": false, "seconds": 0.585, "tokens": 4, "answer": "A/1", "stop": "stop", "role": "조사", "ok": false}
+{"model": "gemma", "thinking": false, "observed": false, "seconds": 0.345, "tokens": 2, "answer": "9", "stop": "stop", "role": "개발", "ok": false}
+{"model": "gemma", "thinking": true, "observed": true, "seconds": 15.226, "tokens": 449, "answer": "18", "stop": "stop", "role": "개발", "ok": true}
+{"model": "gemma", "thinking": true, "observed": true, "seconds": 14.982, "tokens": 429, "answer": "3/112", "stop": "stop", "role": "디자인", "ok": true}
+{"model": "gemma", "thinking": false, "observed": false, "seconds": 0.932, "tokens": 6, "answer": "2/162", "stop": "stop", "role": "디자인", "ok": false}
+{"model": "gemma", "thinking": false, "observed": false, "seconds": 0.411, "tokens": 3, "answer": "18", "stop": "stop", "role": "검토", "ok": true}
+{"model": "gemma", "thinking": true, "observed": true, "seconds": 15.21, "tokens": 447, "answer": "18", "stop": "stop", "role": "검토", "ok": true}
+{"model": "gemma", "thinking": true, "observed": true, "seconds": 9.525, "tokens": 266, "answer": "13", "stop": "stop", "role": "총괄", "ok": true}
+{"model": "gemma", "thinking": false, "observed": false, "seconds": 0.673, "tokens": 3, "answer": "13", "stop": "stop", "role": "총괄", "ok": true}

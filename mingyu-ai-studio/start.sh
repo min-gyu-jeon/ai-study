@@ -3,6 +3,9 @@ set -eu
 cd "$(dirname "$0")"
 umask 077
 docker compose up -d qwen4
+if docker volume inspect mingyu-chat-models >/dev/null 2>&1; then
+  docker compose up -d chat || echo '대화 모델을 시작하지 못해 기존 모델을 사용합니다.' >&2
+fi
 for name in api ui; do
  unit="mingyu-studio-$name"
  if systemctl --user is-active --quiet "$unit"; then continue; fi
