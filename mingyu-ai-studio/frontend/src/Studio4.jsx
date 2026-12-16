@@ -298,7 +298,7 @@ export function Routing({
             onChange={(e) => chat(+e.target.value)}
           >
             <option value={-1}>총괄 민규</option>
-            {studio.staff.slice(0, 5).map(([name, role], i) => (
+            {studio.staff.map(([name, role], i) => i !== 5 && (
               <option value={i} key={i}>
                 {name} · {role} 1:1
               </option>

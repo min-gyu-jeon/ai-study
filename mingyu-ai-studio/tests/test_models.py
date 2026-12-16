@@ -8,7 +8,7 @@ from agents import team
 
 class ModelTests(unittest.TestCase):
     def test_defaults(self):
-        self.assertEqual([row[2] for row in team.STAFF],[team.CHAT_MODEL,team.Q4,team.Q4]+[team.CHAT_MODEL]*3)
+        self.assertEqual([row[2] for row in team.STAFF],[team.CHAT_MODEL,team.Q4,team.Q4]+[team.CHAT_MODEL]*3+[team.Q4]*3)
 
     def test_qwen_no_fallback(self):
         with patch.object(team,'server_ready',return_value=False),patch.object(team,'qwen_ready',return_value=False),patch.object(team,'ollama_models',return_value=[team.Q4,'local']):

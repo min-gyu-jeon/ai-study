@@ -16,7 +16,7 @@ const time = (n) => new Date(n * 1000).toLocaleString("ko-KR");
 const pending = (j) => ["진행 중", "대기", "취소 중"].includes(j.state);
 const toggle = (arr, x) =>
   arr.includes(x) ? arr.filter((i) => i !== x) : [...arr, x];
-const roles = ["기획", "리서치", "개발", "디자인", "검토"];
+const roles = ["기획", "리서치", "백엔드", "UI/UX", "검토", "총괄", "프론트엔드", "QA", "AI 엔지니어"];
 export function stored(key, initial) {
   const [val, set] = useState(() => {
     try {
@@ -343,7 +343,7 @@ export function Options({
         </summary>
         <p>자동 배정에 추가할 담당자</p>
         <div className="bar">
-          {roles.map((s, i) => (
+          {roles.map((s, i) => i !== 5 && (
             <label key={i}>
               <input
                 type="checkbox"
@@ -528,7 +528,7 @@ export function TeamEditor({ api, items, set, skill = false }) {
               value={draft.role}
               onChange={(e) => change({ role: +e.target.value })}
             >
-              {roles.map((r, i) => (
+              {roles.map((r, i) => i !== 5 && (
                 <option key={r} value={i}>
                   {r}
                 </option>
@@ -538,7 +538,7 @@ export function TeamEditor({ api, items, set, skill = false }) {
         </div>
         {skill && (
           <div className="bar">
-            {roles.map((r, i) => (
+            {roles.map((r, i) => i !== 5 && (
               <label key={r}>
                 <input
                   type="checkbox"
@@ -700,7 +700,7 @@ export function MonitorPage({ api, jobs, studio }) {
           건 · 오류 {done.filter((j) => j.state === "오류").length}건
         </p>
         <p>
-          기록된 Codex 호출 시도 {jobs.reduce((n, j) => n + (j.calls || 0), 0)}
+          기록된 외부 AI 호출 시도 {jobs.reduce((n, j) => n + (j.calls || 0), 0)}
           회 · 로컬 단계 완료 {stats.length}회
         </p>
         {[...new Set(stats.map((s) => s.model))].map((model) => {

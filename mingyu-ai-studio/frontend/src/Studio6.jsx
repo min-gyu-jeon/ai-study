@@ -263,8 +263,10 @@ export function Monitor({ api, j, staff, live }) {
       {last?.tokens && last.seconds > 0 && (
         <small>
           직전 응답 평균 {(last.tokens / last.seconds).toFixed(1)} 토큰/초
+          {last.cachedTokens != null && " · 캐시 " + last.cachedTokens + "토큰"}
         </small>
       )}
+      {j.agentGuideChars > 0 && <small>AGENTS.md · 지침 {j.agentGuideChars.toLocaleString()}자 적용</small>}
       {j.memorySearch && (
         <small>
           {j.memorySearch} · 기억 {j.memoryCount}건 참조

@@ -4,6 +4,8 @@ import React, { useEffect, useState, useRef } from "react";
 import measured from "../../benchmarks/results.json";
 import { createRoot } from "react-dom/client";
 import {
+  Archive,
+  Undo2,
   Boxes,
   Armchair,
   FolderOpen,
@@ -98,10 +100,12 @@ const nav = [
   ["결과물", FileCode2],
   ["스킬 관리", Boxes],
   ["모니터링", Monitor],
+  ["팀 오피스", Users],
 ];
 const modes = ["질문", "디자인", "코드 검토", "수정안"];
 import { Artifact } from "./Autopilot";
 import PixelOffice from "./PixelOffice";
+const TeamOffice = React.lazy(() => import("./TeamOffice"));
 import { Routing, Follow, Preview } from "./Studio4";
 import "./studio4.css";
 import { Result, Filters, matches } from "./Visibility";
@@ -109,6 +113,7 @@ import "./visibility.css";
 import {
   OfficeWorkspace,
   Attachments,
+  VerifiedDraft,
   rooms,
   destination,
 } from "./OfficeWorkspace";
@@ -124,6 +129,7 @@ function App() {
     [revisions, revise] = useState(1),
     [rag, index] = useState(true);
   const [semanticPrefs, saveSemantic] = stored("semantic7", {});
+  const [forkProject, setForkProject] = useState(false);
   const [allowCodex, allow] = useState(false);
   const [callLimit, limit] = stored("callLimit7", 3);
   const local = engine === "local";
@@ -153,7 +159,7 @@ function App() {
     localStorage.setItem("studioTheme", theme);
   }, [theme, night]);
   const [room, rememberRoom] = stored("room5", "");
-  const [page, setPage] = useState(0),
+  const [page, setPage] = useState(9),
     [studio, setStudio] = useState({ projects: {}, models: [], staff: [] }),
     [jobs, setJobs] = useState([]),
     [key, select] = useState(room),
@@ -192,10 +198,47 @@ function App() {
     !automatic && chatLocal && (launch === "chat" || mode === "질문")
       ? direct
       : -1;
-  const threads = React.useMemo(() => rooms(jobs), [jobs]);
+  const [shelf, openShelf] = useState(false);
+  const [office, setOffice] = useState({ members: [], missions: [], skills: [] });
+  const [officeError, setOfficeError] = useState("");
+  const [focusMission, setFocusMission] = useState("");
+  const [orderTick, newOrder] = useState(0);
+  const [localOnly, setLocalOnly] = stored("office10.local", false);
+  const reloadOffice = React.useCallback(async () => {
+    try {
+      setOffice(await api("/office"));
+      setOfficeError("");
+    } catch {
+      setOfficeError("서버에 연결할 수 없습니다. Studio 서버가 켜져 있는지 확인하세요.");
+    }
+  }, []);
+  useEffect(() => {
+    let stop = false,
+      timer;
+    const poll = async () => {
+      if (!document.hidden) await reloadOffice();
+      if (!stop) timer = setTimeout(poll, page === 9 ? 1500 : 5000);
+    };
+    poll();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [page]);
+  const threads = office.missions.filter((m) => !m.archived === !shelf);
+  const shelved = office.missions.filter((m) => m.archived).length;
+  async function tidy(path) {
+    try {
+      await api(path, {});
+      await reloadOffice();
+    } catch (e) {
+      fail(e.message);
+    }
+  }
   const [panel, setPanel] = useState("status");
   useEffect(() => {
     allow(false);
+    setForkProject(false);
   }, [project, launch]);
   function talk(i) {
     chat(i === 5 ? -1 : i);
@@ -255,7 +298,7 @@ function App() {
                   low: "Low · 낮음",
                   medium: "Medium · 보통",
                   high: "High · 높음",
-                }[v]
+                }[v] || v
               }
             </option>
           ))}
@@ -483,8 +526,9 @@ function App() {
         allowCodex: automatic && launch === "auto" && allowCodex,
         callLimit,
         modelsPinned: studio.staff.some(
-          (s, i) => i < 5 && directModels[i] !== s[2],
+          (s, i) => i !== 5 && directModels[i] !== s[2],
         ),
+        forkProject: Boolean(automatic && project && forkProject),
         thinking: automatic && thinking,
         project,
         models: directModels,
@@ -726,14 +770,15 @@ function App() {
             meet(false);
             setMode("질문");
             pick([]);
-            setLaunch(launch === "local" ? "local" : "auto");
-            newJob();
+            setFocusMission("");
+            newOrder((n) => n + 1);
+            go(9);
           }}
         >
-          <Plus />새 대화
+          <Plus />새 지시
         </button>
         <label>워크스페이스</label>
-        {[0, 1, 5, 3, 4]
+        {[9, 1, 5, 3, 4]
           .map((i) => [...nav[i], i])
           .map(([name, Icon, i]) => (
             <button
@@ -747,29 +792,61 @@ function App() {
             </button>
           ))}
         <hr />
-        <label>최근 대화</label>
-        <div className="recents">
-          {threads.map(({ root, tip }) => (
+        <div className="recentHead">
+          <label>{shelf ? "보관함" : "최근 지시"}</label>
+          {!shelf && threads.length > 0 && (
             <button
-              key={tip.id}
-              onClick={() => enter(tip)}
-              className={room === tip.id ? "selected" : ""}
+              title="끝난 지시를 모두 보관함으로 옮깁니다. 진행 중이거나 승인을 기다리는 지시는 남습니다."
+              onClick={() => tidy("/office/archive-finished")}
             >
-              <MessagesSquare />
-              <span className="cut">
-                {root.title}
-                <small>
-                  {destination(tip) || "일반"} · {tip.state}
-                </small>
-              </span>
+              정리
             </button>
+          )}
+          {(shelved > 0 || shelf) && (
+            <button onClick={() => openShelf(!shelf)}>
+              {shelf ? "돌아가기" : `보관함 ${shelved}`}
+            </button>
+          )}
+        </div>
+        <div className="recents">
+          {threads.map((m) => (
+            <div className="recentRow" key={m.id}>
+              <button
+                onClick={() => {
+                  setFocusMission(m.id);
+                  go(9);
+                }}
+                className={page === 9 && focusMission === m.id ? "selected" : ""}
+              >
+                <MessagesSquare />
+                <span className="cut">
+                  {m.text}
+                  <small data-state={m.state}>
+                    {m.project || m.artifact || (m.quick ? "질문" : "새 프로젝트")}, {m.state}
+                    {m.local ? ", 로컬" : ""}
+                  </small>
+                </span>
+              </button>
+              {!["계획 대기", "계획 중", "진행", "보고 중"].includes(m.state) && (
+                <button
+                  className="shelve"
+                  aria-label={shelf ? "보관함에서 꺼내기" : "보관하기"}
+                  title={shelf ? "보관함에서 꺼내기" : "보관하기. 기록은 지우지 않습니다"}
+                  onClick={() => tidy(`/office/missions/${m.id}/${shelf ? "unarchive" : "archive"}`)}
+                >
+                  {shelf ? <Undo2 /> : <Archive />}
+                </button>
+              )}
+            </div>
           ))}
-          {!threads.length && <small>첫 대화를 시작해 보세요.</small>}
+          {!threads.length && (
+            <small>{shelf ? "보관한 지시가 없습니다." : "팀 오피스에서 첫 일을 맡겨 보세요."}</small>
+          )}
         </div>
         <div className="bottom">
           <Monitor />
           <div>
-            로컬 워크스페이스<small>Studio 7.0</small>
+            로컬 워크스페이스<small>Studio 10.0</small>
           </div>
         </div>
       </aside>
@@ -803,6 +880,16 @@ function App() {
           >
             {night ? <Sun /> : <Moon />}
           </button>
+          {page === 9 ? (
+            <button
+              onClick={() => setLocalOnly(!localOnly)}
+              aria-pressed={localOnly}
+              title={localOnly ? "Gemma4와 Qwen4만 일합니다. 외부로 아무것도 보내지 않습니다." : "Codex도 함께 일합니다."}
+            >
+              <i className={localOnly ? "offline" : "dot"} />
+              {localOnly ? "로컬 전용" : "Codex 사용"}
+            </button>
+          ) : (
           <button onClick={() => go(4)}>
             <i className={online ? "dot" : "offline"} />
             {(page === 0 ? launch !== "expert" || local : local)
@@ -815,11 +902,12 @@ function App() {
                 ? "Codex 총괄"
                 : "로그인 확인"}
           </button>
+          )}
           <button aria-label="설정" onClick={() => go(4)}>
             <SlidersHorizontal />
           </button>
         </header>
-        <article className={page === 0 ? "workspace5" : ""}>
+        <article className={page === 0 ? "workspace5" : page === 9 ? "officePage" : ""}>
           {[5, 6, 2, 7, 8, 4].includes(page) && (
             <div className="tabs">
               {([4, 7, 8].includes(page) ? [4, 7, 8] : [5, 2, 6]).map((i) => (
@@ -857,7 +945,7 @@ function App() {
               </button>
             </div>
           )}
-          {page !== 0 && !key && (
+          {page !== 0 && page !== 9 && !key && (
             <div className="heading">
               <h1>{nav[page][0]}</h1>
             </div>
@@ -912,6 +1000,14 @@ function App() {
                       </button>
                     ))}
                   </div>
+                  {project && studio.agentGuides?.includes(project) && !steering && (
+                    <small>AGENTS.md · 요청 시 프로젝트 지침 자동 참조</small>
+                  )}
+                  {automatic && project && !steering && (
+                    <label><input type="checkbox" checked={forkProject} onChange={e=>setForkProject(e.target.checked)} />
+                      새 폴더에서 확장 · 소스와 패키지 설정 복사
+                    </label>
+                  )}
                   {launch === "auto" && !steering && (
                     <details className="auto7">
                       <summary>
@@ -1143,6 +1239,23 @@ function App() {
             </>
           )}
           {page === 8 && <MonitorPage {...{ api, jobs, studio }} />}
+          {page === 9 && (
+            <React.Suspense fallback={<p>팀 오피스를 여는 중…</p>}>
+              <TeamOffice
+                api={api}
+                projects={studio.projects}
+                office={office}
+                setOffice={setOffice}
+                reload={reloadOffice}
+                offline={officeError}
+                focus={focusMission}
+                setFocus={setFocusMission}
+                orderTick={orderTick}
+                local={localOnly}
+                setLocal={setLocalOnly}
+              />
+            </React.Suspense>
+          )}
           {page === 2 && !key && (
             <>
               <Filters jobs={jobs} filter={filter} choose={filterBy} />
@@ -1220,7 +1333,7 @@ function App() {
                       </summary>
                       {job.plan.map((item) => (
                         <div key={item.path}>
-                          <strong>{item.path}</strong>
+                          <strong>{item.owner || '준'} · {item.path}</strong>
                           <span>{item.state}</span>
                           <small>{item.goal}</small>
                         </div>
@@ -1229,6 +1342,7 @@ function App() {
                   )}
                   {view === "main" && !activeJob && (
                     <>
+                      <VerifiedDraft job={job} />
                       {job.final && (
                         <section className="verdict">
                           <b>
@@ -1260,7 +1374,7 @@ function App() {
                               disabled={busy}
                               onClick={() => change("resume")}
                             >
-                              이어서 실행
+                              {job.canRevise ? "의견 반영해 다시 수정" : "이어서 실행"}
                             </button>
                           )}
                         </div>
@@ -1387,6 +1501,7 @@ function App() {
                           <p key={check}>{check}</p>
                         ))}
                         {job.notice && <p>{job.notice}</p>}
+                        {job.warnings?.map((w,i)=><p key={i} role="alert">{w}</p>)}
                         {job.error && <p className="red">{job.error}</p>}
                         {job.diffs?.map((d) => (
                           <details open key={d.file}>

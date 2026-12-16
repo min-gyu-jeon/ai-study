@@ -29,7 +29,7 @@ def guidance(job,role,task=True):
     parts={}
     context=' '.join([job['title'],*job.get('directions',[]),*job.get('plannedFiles',[]),*job.get('files',[])]).lower()
     for item in BUILTINS:
-        if not task or item['role']!=role or item['name'] in job.get('disabledSkills',[]):
+        if not task or item['role'] not in {role,{6:2,7:4,8:2}.get(role,role)} or item['name'] in job.get('disabledSkills',[]):
             continue
         if item['keywords'] and not any(k in context for k in item['keywords'].split()):
             continue

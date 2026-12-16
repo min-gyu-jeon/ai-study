@@ -117,7 +117,7 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(args[args.index('-c')+1], 'model_reasoning_effort="medium"')
             Path(args[args.index('--output-last-message')+1]).write_text('{"decision":"direct","text":"ok"}')
             return main.manager.subprocess.CompletedProcess(args,0)
-        with patch.object(main.manager,'CLI','codex'), patch.object(main.manager.subprocess,'run',side_effect=run):
+        with patch.object(main.manager,'PROVIDER','codex'), patch.object(main.manager,'CLI','codex'), patch.object(main.manager.subprocess,'run',side_effect=run):
             self.assertEqual(main.manager.decide({},model='example',effort='medium'),('direct','ok'))
 
     def test_unknown_codex_model(self):

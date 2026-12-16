@@ -4,3 +4,5 @@ node_modules/
 dist/
 database/*.db*
 database/backups/
+database/verified/
+database/workspaces/

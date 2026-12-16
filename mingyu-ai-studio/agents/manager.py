@@ -1,33 +1,60 @@
-"""Stateless, read-only Codex calls for routing and final review."""
+"""Stateless, tool-free external calls (Codex by default) for routing and final review."""
 import json
 from agents import control
+from automation import guidance
 import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+import time
+
 ROLE = 5
-LOCAL = Path.home()/'.local/bin/codex'
-CLI = str(LOCAL) if LOCAL.is_file() else shutil.which('codex')
+PROVIDER = os.environ.get('STUDIO_EXTERNAL','codex')
+NAME = 'Codex' if PROVIDER=='codex' else 'Claude'
+
+
+def binary(name):
+    local=Path.home()/'.local/bin'/name
+    return str(local) if local.is_file() else shutil.which(name)
+
+
+CLI = binary('codex' if PROVIDER=='codex' else 'claude')
+CLAUDE_MODELS = {name:['low','medium','high'] for name in ('sonnet','opus','fable','haiku')}
+_ready = [0.0, False]
 
 
 def ready():
     if not CLI:
         return False
+    if time.monotonic()-_ready[0] < 60:
+        return _ready[1]
     try:
-        return subprocess.run([CLI,'login','status'],capture_output=True,timeout=8).returncode == 0
-    except (OSError,subprocess.TimeoutExpired):
-        return False
+        if PROVIDER=='codex':
+            ok=subprocess.run([CLI,'login','status'],capture_output=True,timeout=8).returncode == 0
+        else:
+            out=subprocess.run([CLI,'auth','status'],capture_output=True,text=True,timeout=8)
+            ok=out.returncode==0 and json.loads(out.stdout).get('loggedIn') is True
+    except (OSError,subprocess.TimeoutExpired,ValueError,AttributeError):
+        ok=False
+    _ready[:]=[time.monotonic(),ok]
+    return ok
 
 
 def catalog():
+    if PROVIDER!='codex':
+        return dict(CLAUDE_MODELS)
+    return codex_catalog()
+
+
+def codex_catalog():
     home = Path(os.environ.get('CODEX_HOME') or Path.home()/'.codex')
     try:
         rows = json.loads((home/'models_cache.json').read_text())['models']
         return {m['slug']:[v['effort'] for v in m['supported_reasoning_levels']
-                           if v['effort'] in ('low','medium','high')]
-                for m in rows if m.get('visibility')=='list' and m.get('supported_in_api',True)}
+                           if v['effort'].isalpha()]
+                for m in rows if m.get('visibility')=='list'}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
 
@@ -61,8 +88,53 @@ def decide(work, final=False, model='', effort='', stage=''):
                 'decision은 direct로, text에는 다음 지시의 결과 전체를 문자열로 넣으세요. '+stage)
         choices=['direct']
         schema['properties']['decision']['enum']=choices
+    if guidance.FIELD in work:
+        prompt+='\n'+guidance.POLICY
     if not CLI:
-        raise ValueError('Codex CLI를 찾지 못했습니다.')
+        raise ValueError(NAME+' CLI를 찾지 못했습니다.')
+    if PROVIDER!='codex':
+        data=claude(prompt,work,schema,model,effort)
+    else:
+        data=codex(prompt,work,schema,model,effort)
+    if not isinstance(data,dict) or data.get('decision') not in choices or not isinstance(data.get('text'),str) or not data['text'].strip():
+        raise ValueError(NAME+' 판정 형식을 확인할 수 없습니다.')
+    if not final and '탐색 후보' in work:
+        work['추가 경로']=[n for n in data.get('files',[]) if n in work['탐색 후보']][:3]
+        work['협업']=data.get('helpers',[])[:2]
+    return data['decision'], data['text']
+
+
+def claude(prompt,work,schema,model,effort):
+    """One print-mode turn with every tool, MCP server, skill and settings file turned off."""
+    args=[CLI,'-p','--tools','','--strict-mcp-config','--setting-sources','','--disable-slash-commands',
+          '--no-session-persistence','--permission-prompts','none','--output-format','json',
+          '--json-schema',json.dumps(schema,ensure_ascii=False),'--system-prompt',prompt]
+    if model:
+        args+=['--model',model]
+    if effort:
+        args+=['--effort',effort]
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            result=control.run(args,cwd=tmp,input=json.dumps(work,ensure_ascii=False),capture_output=True,text=True,
+                               timeout=int(os.environ.get('CLAUDE_TIMEOUT',300)))
+        except (OSError,subprocess.TimeoutExpired) as exc:
+            raise ValueError('Claude 호출이 중단되었습니다. 연결 상태를 확인하세요.') from exc
+    try:
+        reply=json.loads(result.stdout)
+    except ValueError:
+        reply={}
+    if result.returncode or reply.get('is_error') or reply.get('subtype')!='success':
+        raise ValueError('Claude 요청 실패 · 로그인, 네트워크 및 사용 한도를 확인하세요.')
+    data=reply.get('structured_output')
+    if data is None:
+        try:
+            data=json.loads(reply.get('result') or '')
+        except ValueError:
+            data=None
+    return data
+
+
+def codex(prompt,work,schema,model,effort):
     with tempfile.TemporaryDirectory() as tmp:
         spec = Path(tmp)/'schema.json'
         spec.write_text(json.dumps(schema))
@@ -81,10 +153,4 @@ def decide(work, final=False, model='', effort='', stage=''):
             raise ValueError('Codex 호출이 중단되었습니다. 연결 상태를 확인하세요.') from exc
         if result.returncode or not target.is_file():
             raise ValueError('Codex 요청 실패 · 로그인, 네트워크 및 사용 한도를 확인하세요.')
-        data = json.loads(target.read_text())
-        if not isinstance(data,dict) or data.get('decision') not in choices or not isinstance(data.get('text'),str) or not data['text'].strip():
-            raise ValueError('Codex 판정 형식을 확인할 수 없습니다.')
-        if not final and '탐색 후보' in work:
-            work['추가 경로']=[n for n in data.get('files',[]) if n in work['탐색 후보']][:3]
-            work['협업']=data.get('helpers',[])[:2]
-        return data['decision'], data['text']
+        return json.loads(target.read_text())

@@ -65,7 +65,7 @@ export function Usage({ jobs, studio }) {
     <section className="card usage7">
       <h2>팀 성과와 사용량</h2>
       <p>
-        전체 기록 · Codex 요청 {calls}회 · 로컬 응답{" "}
+        전체 기록 · 외부 요청 {calls}회 · 로컬 응답{" "}
         {stats
           .filter((s) => !s.external)
           .reduce((a, s) => a + (s.tokens || 0), 0)
@@ -79,13 +79,15 @@ export function Usage({ jobs, studio }) {
       <div className="models7">
         {[...new Set(stats.map((s) => s.model))].map((model) => {
           const group = stats.filter((s) => s.model === model);
+          const timed=group.filter(s=>s.seconds>0 && s.tokens>0);
+          const speed=timed.reduce((a,s)=>a+s.tokens,0)/timed.reduce((a,s)=>a+s.seconds,0);
           return (
             <div key={model}>
               <b>{model}</b> · {group.length}회 · 평균{" "}
               {(
                 group.reduce((a, s) => a + s.seconds, 0) / group.length
               ).toFixed(1)}
-              초
+              초 {timed.length>0 && " · 요청 시간 기준 "+speed.toFixed(1)+" 토큰/초"}
             </div>
           );
         })}

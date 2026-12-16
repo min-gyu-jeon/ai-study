@@ -149,8 +149,8 @@ export function questPainter(
     const t = paused ? 0 : ms - origin;
     const u = travel ? Math.min(1, t / 880) : 1;
     const pulse = paused ? 0 : Math.round(2 * Math.sin(t / 190));
-    for (let i = 0; i < 6; i++) {
-      const x = meeting ? 120 + 60 * i : 50 + 88 * i;
+    for (let i = 0; i < 9; i++) {
+      const x = meeting ? 90 + 45 * i : 30 + 60 * i;
       if (finished.includes(i) && i !== active) {
         b(x - 7, 37, 15, 14, "#175d56", ink);
         glyph(x - 4, 40, 6, aqua);
@@ -160,8 +160,8 @@ export function questPainter(
         ending === "warn" ? "#ff5555" : ending === "done" ? aqua : yellow;
       // Highlight just the active workstation.
       for (const d of [-1, 1]) {
-        r(x + d * 40, 105, 2, 15, color);
-        r(x + (d < 0 ? -40 : 31), 118, 11, 2, color);
+        r(x + d * 27, 105, 2, 15, color);
+        r(x + (d < 0 ? -27 : 18), 118, 11, 2, color);
       }
       if (!ending && !meeting) {
         r(x - 12, 92, 25, 10, ink);
@@ -186,7 +186,7 @@ export function questPainter(
             ? 6
             : ending === "wait"
               ? 7
-              : i,
+              : [0,1,2,3,4,5,2,4,1][i],
         color,
       );
       for (let k = 0; k < 4; k++) r(x - 4 + k, y + 19 + k, 9 - 2 * k, 1, ink);
@@ -204,8 +204,8 @@ export function questPainter(
     if (travel && u < 1) {
       const f = u * u * (3 - 2 * u);
       const x =
-          (meeting ? 120 : 50) +
-          (meeting ? 60 : 88) * (from + (active - from) * f),
+          (meeting ? 90 : 30) +
+          (meeting ? 45 : 60) * (from + (active - from) * f),
         y = 27 - 16 * Math.sin(u * Math.PI);
       for (let k = 1; k <= 4; k++)
         star(
@@ -217,7 +217,7 @@ export function questPainter(
     }
     if (ending === "wait" && active != null) {
       const f = paused ? 1 : Math.min(1, t / 1550);
-      const x = Math.round(50 + 88 * (active + (5 - active) * f));
+      const x = Math.round(30 + 60 * (active + (5 - active) * f));
       const y = 112 + Math.round(Math.sin(f * Math.PI * 12) * 2);
       bot(x, y, t);
       b(x - 15, y - 6, 11, 13, cream, ink);

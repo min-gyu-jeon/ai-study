@@ -1,0 +1,12 @@
+{"case": 0, "port": "11442", "seconds": 2.306, "tokens": 194, "tps": 84.13, "structure": true}
+{"case": 0, "port": "11446", "seconds": 2.476, "tokens": 226, "tps": 91.28, "structure": true}
+{"case": 1, "port": "11446", "seconds": 8.198, "tokens": 303, "tps": 36.96, "structure": true}
+{"case": 1, "port": "11442", "seconds": 4.111, "tokens": 310, "tps": 75.41, "structure": true}
+{"case": 2, "port": "11442", "seconds": 4.663, "tokens": 305, "tps": 65.4, "structure": true}
+{"case": 2, "port": "11446", "seconds": 7.222, "tokens": 329, "tps": 45.55, "structure": true}
+{"case": 3, "port": "11446", "seconds": 2.554, "tokens": 226, "tps": 88.49, "structure": true}
+{"case": 3, "port": "11442", "seconds": 2.431, "tokens": 194, "tps": 79.79, "structure": true}
+{"case": 4, "port": "11442", "seconds": 3.803, "tokens": 310, "tps": 81.52, "structure": true}
+{"case": 4, "port": "11446", "seconds": 4.008, "tokens": 303, "tps": 75.6, "structure": true}
+{"case": 5, "port": "11446", "seconds": 3.241, "tokens": 329, "tps": 101.52, "structure": true}
+{"case": 5, "port": "11442", "seconds": 3.565, "tokens": 305, "tps": 85.55, "structure": true}

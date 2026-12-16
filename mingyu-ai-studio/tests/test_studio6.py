@@ -37,10 +37,10 @@ class Studio6(unittest.TestCase):
         self.assertEqual(ask.call_args.args[2]['저장_위치'],'web-test')
         self.assertIn('상대 경로',ask.call_args.args[2]['경로_규칙'])
         self.assertEqual(j['plan'][-1]['path'],'index.html')
-        self.assertEqual(j['models'],[team.CHAT_MODEL,team.Q4,team.Q4,team.CHAT_MODEL,team.CHAT_MODEL,team.CHAT_MODEL])
-        self.assertEqual({s['role'] for s in j['usedSkills']},set(range(6)))
+        self.assertEqual(j['models'],[team.CHAT_MODEL,team.Q4,team.Q4,team.CHAT_MODEL,team.CHAT_MODEL,team.CHAT_MODEL]+[team.Q4]*3)
+        self.assertEqual({s['role'] for s in j['usedSkills']},{0,1,3,4,5,6})
         self.assertEqual(ask.call_args_list[5].args[2]['디자인 지침'],'화면')
-        self.assertIn(skills.BUILTINS[2]['guide'],ask.call_args_list[5].kwargs['instructions'])
+        self.assertIn(skills.BUILTINS[3]['guide'],ask.call_args_list[5].kwargs['instructions'])
         main.change(key,'apply')
         self.assertEqual(len(list((projects.ROOT/'web-test').iterdir())),8)
         self.assertEqual(len(main.memories('web-test')),1)
@@ -61,7 +61,7 @@ class Studio6(unittest.TestCase):
                 main.steer(key,main.Direction(text='blue'))
             if value==plan:
                 self.assertNotIn(skills.BUILTINS[5]['guide'],kwargs['instructions'])
-            if 'blue' in value and role==2:
+            if 'blue' in value and role==6:
                 self.assertIn('blue',work['목표'])
                 self.assertEqual(work['이전_초안'],'red')
             return value
@@ -112,7 +112,7 @@ class Studio6(unittest.TestCase):
     def test_restart_and_targeted_repair(self):
         key=self.queue()
         plan=dict(intent='create',project='resume-test',files=[dict(path=n,goal=n) for n in ('a.js','b.js')])
-        replies=[json.dumps(plan),'기획','검토','{"content":"const a=1"}',RuntimeError('interruption')]
+        replies=[json.dumps(plan),'{"content":"const a=1"}',RuntimeError('interruption')]
         with patch.object(team,'ask',side_effect=replies):
             main.dispatch()
         job=main.get(key)
@@ -215,7 +215,7 @@ class Studio6(unittest.TestCase):
         from automation.routing import review_groups
         changes=[dict(file='demo.py',lines=['+'+'a'*25000,'+end'])]
         groups=list(review_groups(changes))
-        self.assertEqual(len(groups),3)
+        self.assertEqual(len(groups),2)
         self.assertEqual(''.join(g['demo.py'] for g in groups),'\n'.join(changes[0]['lines']))
 
     def test_v7_versions(self):

@@ -1,0 +1,6 @@
+{"case": 0, "partial": false, "seconds": 8.82, "ok": true, "cachedTokens": 13, "thinking": false, "tokens": 526}
+{"case": 0, "partial": true, "seconds": 1.384, "ok": true, "cachedTokens": 13, "thinking": false, "tokens": 33}
+{"case": 1, "partial": true, "seconds": 1.031, "ok": true, "cachedTokens": 125, "thinking": false, "tokens": 28}
+{"case": 1, "partial": false, "seconds": 6.464, "ok": true, "cachedTokens": 13, "thinking": false, "tokens": 526}
+{"case": 2, "partial": false, "seconds": 6.531, "ok": true, "cachedTokens": 110, "thinking": false, "tokens": 525}
+{"case": 2, "partial": true, "seconds": 1.084, "ok": true, "cachedTokens": 13, "thinking": false, "tokens": 28}

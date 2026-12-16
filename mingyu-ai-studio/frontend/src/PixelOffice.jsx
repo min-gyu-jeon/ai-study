@@ -2,14 +2,14 @@ import React, { useEffect, useState, useRef } from "react";
 import { scene, palette } from "../../office/room";
 import "./pixel.css";
 
-const stages = ["기획", "조사", "개발", "디자인", "검토", "총괄"];
+const stages = ["기획", "조사", "백엔드", "UI/UX", "검토", "총괄","프론트엔드","QA","AI"];
 const verbs = [
   "요구사항을 정리하고 있어요",
   "관련 자료를 분석하고 있어요",
   "수정안을 작성하고 있어요",
   "화면 구성을 설계하고 있어요",
   "결과를 검토하고 있어요",
-  "요청을 분석하고 있어요",
+  "요청을 분석하고 있어요","화면을 구현하고 있어요","테스트를 작성하고 있어요","추론 환경을 점검하고 있어요",
 ];
 const finish = {
   일시정지: ["wait", "일시정지", "이어서 실행하면 완료된 파일을 유지합니다."],
@@ -95,26 +95,26 @@ function Room({
       ref={ref}
       width="540"
       height="142"
-      aria-label="AI 직원 여섯 명의 픽셀 사무실"
+      aria-label="AI 직원 아홉 명의 픽셀 사무실"
       onClick={(e) => {
         const box = e.currentTarget.getBoundingClientRect();
         const x = ((e.clientX - box.left) * 540) / box.width,
           y = ((e.clientY - box.top) * 142) / box.height;
         if (onObject && x >= 170 && x <= 202 && y >= 31 && y <= 61)
           return onObject("board");
-        if (onObject && y > 87 && y < 108 && Math.abs(((x - 6) % 88) - 44) < 20)
+        if (onObject && y > 87 && y < 108 && Math.abs((x % 60) - 30) < 20)
           return onObject("preview");
-        if (onObject && y >= 108 && y < 122 && (x - 6) % 88 > 55)
+        if (onObject && y >= 108 && y < 122 && x % 60 > 44)
           return onObject("files");
         if (meeting)
-          return inspect(Math.max(0, Math.min(5, Math.round((x - 120) / 60))));
+          return inspect(Math.max(0, Math.min(8, Math.round((x - 90) / 45))));
         inspect(
           Math.max(
             0,
             Math.min(
-              5,
+              8,
               Math.round(
-                (((e.clientX - box.left) * 540) / box.width - 50) / 88,
+                (((e.clientX - box.left) * 540) / box.width - 30) / 60,
               ),
             ),
           ),
@@ -270,7 +270,7 @@ export default function PixelOffice({
                   82,
                   Math.max(
                     18,
-                    (meeting ? 120 + 60 * current : 50 + 88 * current) / 5.4,
+                    (meeting ? 90 + 45 * current : 30 + 60 * current) / 5.4,
                   ),
                 ) + "%",
             }}

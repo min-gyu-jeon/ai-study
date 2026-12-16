@@ -423,3 +423,14 @@ article.workspace5 {
 .rail5 > button.red {
   background: var(--attention-bg);
 }
+.recentHead{display:flex;align-items:center;gap:4px;padding-right:2px}
+.recentHead label{flex:1}
+.recentHead button{width:auto;padding:2px 8px;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:7px;color:var(--mute)}
+.recentHead button:hover{color:var(--green);border-color:var(--green)}
+.recentRow{position:relative;display:flex;align-items:center}
+.recentRow>button:first-child{flex:1;min-width:0}
+.recents .recentRow .shelve{position:absolute;right:4px;width:28px;height:28px;padding:5px;display:none;justify-content:center;border-radius:7px;background:var(--paper5);color:var(--mute)}
+.recentRow:hover .shelve,.recentRow:focus-within .shelve{display:flex}
+.recents .recentRow .shelve:hover{color:var(--green)}
+.recents .recentRow .shelve svg{width:16px;height:16px}
+@media (hover:none){.recents .recentRow .shelve{display:flex}}

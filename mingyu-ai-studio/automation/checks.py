@@ -8,7 +8,7 @@ from automation import projects, webpreview
 from agents import control
 
 
-def run(project, kind, drafts=(), *, source_root=None):
+def run(project, kind, drafts=(), *, source_root=None,dependency_root=None):
     files=projects.catalog().get(project) if source_root is None else [str(p.relative_to(source_root)) for p in source_root.rglob("*") if p.is_file()]
     if not files or kind not in ('python','build','preview'):
         raise ValueError('프로젝트와 검사 종류를 선택하세요.')
@@ -52,7 +52,7 @@ def run(project, kind, drafts=(), *, source_root=None):
                    "import sys,site,unittest;site.addsitedir('/venv/lib/python3.12/site-packages');unittest.main(module=None,argv=['test','discover','-s','"+('tests' if (work/'tests').is_dir() else '.')+"','-v'])"]
         else:
             folder='frontend' if (work/'frontend/package.json').is_file() else '.'
-            deps=root/folder/'node_modules'
+            deps=(dependency_root or root)/folder/'node_modules'
             if not node or deps.resolve()!=deps or not (deps/'vite/bin/vite.js').is_file():
                 raise ValueError('Node와 설치된 Vite가 필요합니다.')
             args+=['--ro-bind',str(node),'/node','--ro-bind',str(deps),'/work/'+folder+'/node_modules',

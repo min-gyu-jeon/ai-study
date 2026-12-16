@@ -10,15 +10,15 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from agents import team, manager
 from automation import projects, checks, retrieval
 from agents import control
-from automation import autopilot, routing
-from backend import services, memory
+from automation import autopilot, routing, guidance as project_guidance
+from backend import services, memory, verified, office
 from agents import skills as staff_skills
 import subprocess
 import logging
@@ -51,6 +51,7 @@ async def lifespan(app):
     initialize()
     stop=threading.Event()
     threading.Thread(target=scheduler,args=(stop,),daemon=True).start()
+    office.start(stop)
     try:
         yield
     finally:
@@ -58,6 +59,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app.include_router(office.router)
 origins = ['http://localhost:3001','http://127.0.0.1:3001']
 app.add_middleware(CORSMiddleware, allow_origins=origins,allow_methods=['GET','POST'],allow_headers=['Content-Type'])
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'])
@@ -91,7 +93,7 @@ def get(key):
 
 
 def summary(job):
-    return {k:job.get(k) for k in ('id','time','title','project','state','role','mode','route','due','priority','ended','parent','calls','seconds','repeat','modelStats','createdBy','started','activeName','engine','direct','round','autopilot','artifact','repair','usedSkills','localOnly','allowCodex','reviewParts','hasSnapshot','restoreFrom','lessons')}
+    return {k:job.get(k) for k in ('id','time','title','project','state','role','mode','route','due','priority','ended','parent','calls','seconds','repeat','modelStats','createdBy','started','activeName','engine','direct','round','autopilot','artifact','repair','usedSkills','localOnly','allowCodex','reviewParts','hasSnapshot','restoreFrom','lessons','archived')}
 
 
 def history():
@@ -102,12 +104,20 @@ def history():
 @app.get('/studio')
 def studio(local:bool=False):
     available=team.models()
-    return dict(githubSkills=staff_skills.BUILTINS,codexModels={} if local else manager.catalog(),codex=False if local else manager.ready(),staff=team.STAFF,models=available,qwen4=team.Q4,chatModel=team.chat_default(available,None),qwenReady=team.Q4 in available,projects={k:len(v) for k,v in projects.catalog().items()})
+    catalog=projects.catalog()
+    return dict(agentGuides=[p for p,names in catalog.items() if "AGENTS.md" in names],githubSkills=staff_skills.BUILTINS,codexModels={} if local else manager.catalog(),codex=False if local else manager.ready(),staff=team.STAFF,models=available,qwen4=team.Q4,chatModel=team.chat_default(available,None),qwenReady=team.Q4 in available,projects={k:len(v) for k,v in catalog.items()})
 
 
 @app.get('/jobs')
 def jobs():
     return history()
+
+
+def recover_build(job):
+    return (job.get('state')=='오류' and not job.get('autopilot') and job.get('meeting')
+            and job.get('mode')=='질문' and job.get('direct',-1)<0 and not job.get('project')
+            and not job.get('repeat') and routing.build_request(job['title'])
+            and job.get('error')=='모델 응답이 중단됐거나 잘렸습니다.')
 
 
 @app.get('/jobs/{key}')
@@ -116,8 +126,14 @@ def detail(key:str):
     if j.get('state')=='오류' and j.get('autopilot') and j.get('error','').startswith(('Extra data:', '파일 응답 형식 오류')):
         j['errorDetail']=j['error']
         j['error']=f"{j.get('phase','자동 작업')} 단계에서 모델 응답 형식이 맞지 않아 멈췄습니다. 원본은 변경되지 않았습니다."
-    j['canResume']=j['state']=='일시정지' or ('stages' in j and j['state'] in ('오류','중단'))
-    return {k:v for k,v in j.items() if k not in ('drafts','records','profiles','skills','memory','priorDrafts','recalled','stages','baseTargets','lastFailure','snapshot')}
+    j['verifiedKind']=verified.check_kind(DATA,key)
+    recovering=recover_build(j)
+    if recovering:
+        j['errorDetail']=j['error']
+        j['error']=f"{j.get('activeName') or '담당자'} 응답 중단 · 이어서 실행하면 완료한 기획을 활용해 로컬 자동 개발로 전환합니다. 저장 전 승인이 필요합니다."
+    j['canRevise']=autopilot.revisable(j)
+    j['canResume']=recovering or j['canRevise'] or j['state']=='일시정지' or ('stages' in j and j['state'] in ('오류','중단'))
+    return {k:v for k,v in j.items() if k not in ('drafts','records','profiles','skills','memory','priorDrafts','recalled','stages','baseTargets','lastFailure','snapshot','copyVersions')}
 
 
 @app.get('/conversation/{key}')
@@ -139,6 +155,7 @@ class Task(BaseModel):
     models:list[str]=Field(default_factory=list)
     auto:bool=False
     autopilot:bool=False
+    forkProject:bool=False
     thinking:bool=False
     allowCodex:bool=False
     localOnly:bool=False
@@ -148,7 +165,7 @@ class Task(BaseModel):
     leader:str=Field(default='',max_length=150)
     revisions:int=Field(default=0,ge=0,le=3)
     meeting:bool=False
-    direct:int=Field(default=-1,ge=-1,le=4)
+    direct:int=Field(default=-1,ge=-1,le=len(team.STAFF)-1)
     rag:bool=True
     semantic:bool=False
     selected:list[str]=Field(default_factory=list,max_length=6)
@@ -161,11 +178,11 @@ class Task(BaseModel):
     priority:int=Field(default=0,ge=0,le=2)
     repeat:Literal[0,1,7]=0
     check:Literal['','python','build']=''
-    helpers:list[int]=Field(default_factory=list,max_length=5,strict=True)
+    helpers:list[int]=Field(default_factory=list,max_length=8,strict=True)
     profiles:list[dict]=Field(default_factory=list,max_length=15)
     skills:list[dict]=Field(default_factory=list,max_length=20)
     codexModel:str=''
-    effort:Literal['','low','medium','high']=''
+    effort:str=Field(default='',max_length=32)
 
 
 def check_edits(hits, answer):
@@ -288,6 +305,8 @@ def run_auto(job,hits):
             checkpoint(current,persist=False)
             if len(get(current['id']).get('directions',[]))>len(current.get('directions',[])):
                 raise Replan()
+            if message=='검증 통과' and current.get('drafts'):
+                verified.archive(DATA,current['id'],current['drafts'],current['reports'][-1])
             checkpoint(current,message,persist)
     while True:
         try:
@@ -307,7 +326,7 @@ def run_auto(job,hits):
             return
         except Replan:
             job.setdefault('priorDrafts',{}).update({d['target']['file']:d['draft'] for d in job.get('drafts',[])})
-            for k in ('snapshot','hasSnapshot','steps','dependencies','suspects','reviewParts','stages','pendingFiles','baseTargets','lastFailure','plannedFiles','webAvailable','plan','drafts','diffs','approved','final','artifact','reports','meetingEnded','ended','seconds','batch','repair','batchCount','phase','activeName','activeModel','meeting'):
+            for k in ('copyVersions','copiedFiles','snapshot','hasSnapshot','steps','dependencies','suspects','reviewParts','stages','pendingFiles','baseTargets','lastFailure','plannedFiles','webAvailable','plan','drafts','diffs','approved','final','artifact','reports','meetingEnded','ended','seconds','batch','repair','batchCount','phase','activeName','activeModel','meeting'):
                 job.pop(k,None)
             job.update(state='진행 중',answers=[],route=[],stream='',role=5)
 
@@ -336,7 +355,7 @@ def lead(job,work,options,final=False):
         try:
             return manager.decide(work,**options,**({'final':True} if final else {}))
         finally:
-            job.setdefault('modelStats',[]).append(dict(role=5,model='Codex '+(options.get('model') or '기본'),external=True,seconds=round(time.monotonic()-start,2)))
+            job.setdefault('modelStats',[]).append(dict(role=5,model=manager.NAME+' '+(options.get('model') or '기본'),external=True,seconds=round(time.monotonic()-start,2)))
     model=job['models'][5]
     mode=job['mode']
     if final and mode=='수정안':
@@ -384,6 +403,8 @@ def _execute(job,hits):
         job['started']=time.time()
         job['files']=[h['target']['file'] for h in hits if not h['target'].get('create')]
         work={'모드':job['mode'],'요청':job['title'],'관련 파일':{m['target']['file']:m['excerpt'] for m in hits}}
+        if project_guidance.attach(job,work):
+            checkpoint(job,'AGENTS.md 적용 · '+str(job['agentGuideChars'])+'자')
         if job.get('recalled'):
             work['프로젝트 기억']=job['recalled']
         if job.get('parent'):
@@ -430,7 +451,7 @@ def _execute(job,hits):
         elif choice=='edit':
             choice='review'
         roles={'edit':[0,2,4],'design':[3],'review':[4],'research':[1],'direct':[]}[choice]
-        helpers=job.get('helpers',[])+[i for i in (1,3) if team.STAFF[i][1] in work.get('협업',[])]
+        helpers=job.get('helpers',[])+[i for i in (1,3) if {1:'리서처',3:'디자이너'}[i] in work.get('협업',[])]
         roles=list(dict.fromkeys([*helpers,*roles]))
         if not editing and 4 in roles:
             roles=[i for i in roles if i!=4]+[4]
@@ -480,6 +501,10 @@ def _execute(job,hits):
                     usage.clear()
                     began=time.time()
                     job['stream']=''
+                    if role==1 and direct<0:
+                        return team.research(job['models'][role],work,job=job,available=available,
+                                             checkpoint=checkpoint,optional=choice!='research' and len(roles)>1,
+                                             instructions=guidance,emit=emit,stats=usage)
                     for attempt in range(2):
                         try:
                             out=team.ask(role,job['models'][role],work,edit,instructions=guidance,emit=emit,stats=usage,conversation=direct>=0)
@@ -520,7 +545,7 @@ def _execute(job,hits):
                 work[team.STAFF[role][1]]=answer
                 elapsed=round(time.time()-start,1)
                 job['answers'].append(dict(role=role,text=answer,name=name,seconds=elapsed))
-                job.setdefault('modelStats',[]).append(dict(role=role,model=job['models'][role],seconds=elapsed,**usage))
+                job.setdefault('modelStats',[]).append(dict(role=role,model=usage.pop('model',job['models'][role]),seconds=elapsed,**usage))
                 checkpoint(job,f'{name} 완료 · {elapsed}초')
             if direct>=0:
                 job.update(final=answer,state='완료')
@@ -656,15 +681,24 @@ def cancel(key:str):
 @app.post('/jobs')
 def create(task:Task):
     with lock:
+        if (not task.autopilot and task.meeting and task.mode=='질문' and task.direct<0
+                and not task.project and not task.repeat and not task.parent and routing.build_request(task.title)):
+            task.autopilot=True
+            task.localOnly=True
         if task.localOnly:
             task.allowCodex=False
             task.engine='local'
+        if task.forkProject and not (task.autopilot and task.project):
+            raise HTTPException(400,'확장 원본 프로젝트를 선택하세요.')
         if task.autopilot:
             task.engine='local'
             task.mode='질문'
             task.direct=-1
             task.auto=False
-        if any(p.get('role') not in range(5) or not isinstance(p.get('prompt'),str) or not isinstance(p.get('name'),str) for p in task.profiles):
+        workers=set(range(len(team.STAFF)))-{manager.ROLE}
+        if task.direct==manager.ROLE:
+            raise HTTPException(400,'총괄은 일반 대화를 사용하세요.')
+        if any(p.get('role') not in workers or not isinstance(p.get('prompt'),str) or not isinstance(p.get('name'),str) for p in task.profiles):
             raise HTTPException(400,'프로필을 확인하세요.')
         if task.skills and any(not isinstance(s.get('roles'),list) or not isinstance(s.get('text'),str) or not isinstance(s.get('name'),str) or len(s['name'])>100 or len(s['text'])>60000 for s in task.skills):
             raise HTTPException(400,'스킬을 확인하세요.')
@@ -674,7 +708,7 @@ def create(task:Task):
             raise HTTPException(400,'스킬, 사용자 지침, 예약 작업은 직접 승인 후 저장하세요.')
         if task.newFile and task.mode!='수정안':
             raise HTTPException(400,'수정안에서만 생성할 수 있습니다.')
-        if not set(task.helpers)<=set(range(5)):
+        if not set(task.helpers)<=workers:
             raise HTTPException(400,'직원을 확인하세요.')
         if task.parent:
             parent=get(task.parent)
@@ -697,30 +731,88 @@ def create(task:Task):
                 raise HTTPException(400,'선택한 로컬 총괄 모델을 사용할 수 없습니다. 모니터링에서 연결 상태를 확인하세요.')
             if task.auto:
                 raise HTTPException(400,'로컬 모드는 수정안을 확인한 뒤 저장하세요.')
-        if task.codexModel:
-            levels=manager.catalog().get(task.codexModel)
+        if task.codexModel or task.effort:
+            levels=manager.catalog().get(task.codexModel) if task.codexModel else ('low','medium','high')
             if levels is None or (task.effort and task.effort not in levels):
-                raise HTTPException(400,'Codex 모델과 추론 강도를 다시 선택하세요.')
+                raise HTTPException(400,manager.NAME+' 모델과 추론 강도를 다시 선택하세요.')
         if task.engine!='local' and not manager.ready():
-            raise HTTPException(503,'Codex 로그인이 필요합니다. 터미널에서 codex login을 실행하세요.')
+            raise HTTPException(503,manager.NAME+' 로그인이 필요합니다. 터미널에서 '+('codex login' if manager.PROVIDER=='codex' else 'claude')+'를 실행해 로그인하세요.')
         models=(task.models or [s[2] for s in team.STAFF])[:manager.ROLE]
         if len(models)!=manager.ROLE:
             raise HTTPException(400,'직원별 모델을 확인하세요.')
         if task.engine=='local' and team.Q4 in available and team.CHAT_MODEL not in available:
             models=[team.Q4 if m==team.CHAT_MODEL else m for m in models]
-        models.append(task.leader if task.engine=='local' else task.codexModel or 'Codex')
+        models.append(task.leader if task.engine=='local' else task.codexModel or manager.NAME)
         try:
             if task.newFile:
                 projects.new_target(task.project,task.newFile)
         except ValueError as exc:
             raise HTTPException(400,str(exc))
+        for i in range(manager.ROLE+1,len(team.STAFF)):
+            chosen=task.models[i] if task.models and i<len(task.models) else team.STAFF[i][2]
+            models.append(chosen if task.engine!="local" or chosen in available else team.chat_default(available,team.Q4))
         return enqueue(task,models)
 
 
+BUSY=('진행 중','취소 중','대기')
+
+
+def thread(key,rows):
+    """All jobs in the conversation that contains key (root and every follow-up)."""
+    parent={j['id']:j.get('parent') for j in rows}
+    root=key
+    while parent.get(root) in parent:
+        root=parent[root]
+    members,changed={root},True
+    while changed:
+        changed=False
+        for j in rows:
+            if j.get('parent') in members and j['id'] not in members:
+                members.add(j['id'])
+                changed=True
+    return members
+
+
+def archive(keys,value):
+    for k in keys:
+        job=get(k)
+        if value:
+            job['archived']=time.time()
+        else:
+            job.pop('archived',None)
+        save(job)
+
+
+@app.post('/jobs/archive-finished')
+def archive_finished():
+    """Hide every conversation whose jobs have all ended."""
+    with lock:
+        rows=history()
+        done,count=set(),0
+        for j in rows:
+            if j['id'] in done or j.get('archived'):
+                continue
+            members=thread(j['id'],rows)
+            done|=members
+            states=[x['state'] for x in rows if x['id'] in members]
+            if any(s in BUSY or s=='일시정지' for s in states):
+                continue
+            archive([x['id'] for x in rows if x['id'] in members and not x.get('archived')],True)
+            count+=1
+        return dict(archived=count)
+
+
 @app.post('/jobs/{key}/{action}')
-def change(key:str,action:Literal['apply','undo','resume','pause']):
+def change(key:str,action:Literal['apply','undo','resume','pause','archive','unarchive']):
     with lock:
         job=get(key)
+        if action in ('archive','unarchive'):
+            rows=history()
+            members=thread(key,rows)
+            if action=='archive' and any(x['state'] in BUSY for x in rows if x['id'] in members):
+                raise HTTPException(409,'진행 중인 대화는 끝난 뒤에 보관하세요.')
+            archive(members,action=='archive')
+            return dict(ok=True,count=len(members))
         if action=='pause':
             if not job.get('autopilot') or job['state'] not in ('진행 중','대기') or job.get('pauseRequested'):
                 raise HTTPException(409,'일시정지할 수 없습니다.')
@@ -734,11 +826,25 @@ def change(key:str,action:Literal['apply','undo','resume','pause']):
                 control.stop(key)
             return detail(key)
         if action=='resume':
-            if not job.get('autopilot') or (job['state']!='일시정지' and (job['state'] not in ('중단','오류') or 'stages' not in job)):
+            if recover_build(job):
+                available=team.models()
+                leader=team.chat_default(available,team.Q4)
+                if leader not in available:
+                    raise HTTPException(409,'로컬 모델이 준비되면 다시 시도하세요.')
+                planning=next((a['text'] for a in job['answers'] if a['role']==0),'')
+                job.update(autopilot=True,engine='local',localOnly=True,allowCodex=False,
+                           auto=False,leader=leader,codexModel='',effort='',calls=0,
+                           stages={'팀 회의 · 기획':planning} if planning else {})
+                job['models'][5]=leader
+                checkpoint(job,'이전 기획 유지 · 로컬 자동 개발로 전환')
+            revising=autopilot.revisable(job)
+            if revising:
+                autopilot.revise(job)
+            elif not job.get('autopilot') or (job['state']!='일시정지' and (job['state'] not in ('중단','오류') or 'stages' not in job)):
                 raise HTTPException(409,'이어서 실행할 자동 작업이 없습니다.')
             job.update(state='대기',due=time.time(),role=None,stream='',error='',recoveries=0)
             job.pop('ended',None)
-            checkpoint(job,'체크포인트에서 이어서 실행')
+            checkpoint(job,'보류 의견을 반영해 다시 수정' if revising else '체크포인트에서 이어서 실행')
             return detail(key)
         if any(j['state'] in ('진행 중','취소 중') for j in history()):
             raise HTTPException(409,'진행 중인 작업이 있습니다.')
@@ -798,6 +904,17 @@ def publish(key:str,body:dict):
         return dict(url=services.publish(get(key),body))
     except (KeyError,OSError,ValueError) as exc:
         raise HTTPException(400,str(exc))
+
+
+@app.get('/verified/{key}')
+def verified_download(key:str):
+    job=get(key)
+    path=verified.location(DATA,key)
+    if not path.is_file():
+        raise HTTPException(404,'보관된 검사 통과본이 없습니다.')
+    name='project-draft' if job.get('artifact') else 'changed-files'
+    return FileResponse(path,filename=f'{name}-{key[:8]}.zip',media_type='application/zip',
+                        headers={'Cache-Control':'no-store'})
 
 
 @app.get('/preview/{key}')
@@ -900,6 +1017,7 @@ def version(key:str,before:bool=False):
         source=get(key)
         if source['state'] not in ('적용 완료','복원 완료') or not source.get('drafts'):
             raise HTTPException(409,'저장된 버전이 없습니다.')
+        restoring=before
         project=source.get('artifact') or source['project']
         names=projects.catalog().get(project)
         if not names:
@@ -927,7 +1045,7 @@ def version(key:str,before:bool=False):
         if not drafts:
             raise HTTPException(409,'현재 내용과 동일합니다.')
         now=time.time()
-        j=dict(id=uuid.uuid4().hex,time=now,ended=now,project=project,title=('작업 전 복원 · ' if before else '버전 복원 · ')+source['title'][:280],
+        j=dict(id=uuid.uuid4().hex,time=now,ended=now,project=project,title=('작업 전 복원 · ' if restoring else '버전 복원 · ')+source['title'][:280],
                restoreFrom=key,state='검토 대기',mode='수정안',engine='local',role=None,route=[],answers=[],files=[],
                models=source.get('models',[]),drafts=drafts,diffs=diffs,approved=True,autopilot=True,localOnly=True,
                final='이 버전에서 변경한 파일만 복원합니다. 현재 프로젝트에서 재검증되지 않았습니다. 변경 내용을 확인하세요.')

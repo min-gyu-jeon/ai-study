@@ -245,7 +245,7 @@ function Progress({ j, staff }) {
                   : plan.some((f) => f.state === "대기")
                     ? "○"
                     : "✓"}{" "}
-                준 · 파일 작성{" "}
+                개발팀 · 파일 작성{" "}
                 {
                   plan.filter((f) =>
                     ["초안 완료", "변경 없음"].includes(f.state),
@@ -318,6 +318,16 @@ function Progress({ j, staff }) {
     </>
   );
 }
+export function VerifiedDraft({ job }) {
+  if (!job?.verifiedKind || window.__studioPreview) return null;
+  return <div className="handoff5">
+    <small>별도 보관본 · {job.verifiedKind} 통과 · 현재 초안과 다를 수 있습니다. 저장 승인은 별도입니다.</small>
+    <a href={"http://127.0.0.1:8000/verified/" + job.id}>
+      {job.artifact ? "프로젝트 초안" : "변경 파일"} ZIP 받기
+    </a>
+  </div>;
+}
+
 export function OfficeWorkspace({
   api,
   officeProps,
@@ -459,13 +469,20 @@ export function OfficeWorkspace({
               {t === j && t.plan?.length > 0 && (
                 <div className="handoff5">
                   <small>
-                    민규 · 파일 {t.plan.length}개를 준에게 배정했습니다.
+                    민규 · 파일 {t.plan.length}개를 담당자에게 배정했습니다.
                   </small>
                   {t.diffs?.length > 0 && (
                     <small>
-                      준 · {t.diffs.length}개 파일의 초안을 작성했습니다.
+                      개발팀 · {t.diffs.length}개 파일의 초안을 작성했습니다.
                     </small>
                   )}
+                  <details>
+                    <summary>담당자별 소요 시간 · 검증 {t.reports?.length || 0}회 · {(t.reports || []).reduce((a,r)=>a+(r.seconds||0),0).toFixed(1)}초</summary>
+                    {t.copiedFiles?.length > 0 && <small>원본에서 복사 · {t.copiedFiles.join(", ")}</small>}
+                    {t.plan.map(f => <small key={f.path}>{f.owner || "준"} · {f.path} · {f.state}
+                      {f.seconds != null && " · " + f.seconds + "초"}
+                      {f.retryReason && " · 재시도 " + f.retryReason}</small>)}
+                  </details>
                   {t.steps?.length > 0 && (
                     <details>
                       <summary>사용자 시나리오 · {t.steps.length}단계</summary>
@@ -507,6 +524,7 @@ export function OfficeWorkspace({
                   ))}
                 </details>
               )}
+              {t.warnings?.map((w,i)=><p role="alert" key={i}>{w}</p>)}
               {t.final ? (
                 <Answer text={t.final} />
               ) : (
@@ -514,10 +532,13 @@ export function OfficeWorkspace({
                   {t.error || t.stream || t.events?.at(-1)?.message || t.state}
                 </p>
               )}
+              {t === j && j.verifiedKind && <VerifiedDraft job={j} />}
               {t === j && j.canResume && (
                 <div className="handoff5">
                   <small>
-                    {j.pendingFiles?.length
+                    {j.canRevise
+                      ? "검사 결과와 검토 의견을 반영해 다시 수정합니다. 원본은 바뀌지 않습니다."
+                      : j.pendingFiles?.length
                       ? "다음 파일 · " +
                         j.pendingFiles[0] +
                         " · 남은 파일 " +
@@ -526,7 +547,7 @@ export function OfficeWorkspace({
                       : "저장된 진행 상황이 있습니다."}
                   </small>
                   <button disabled={busy} onClick={() => change("resume")}>
-                    이어서 실행
+                    {j.canRevise ? "의견 반영해 다시 수정" : "이어서 실행"}
                   </button>
                   {j.errorDetail && (
                     <details>
@@ -642,7 +663,7 @@ export function OfficeWorkspace({
         {live && j?.plan?.length
           ? j.plan.map((f) => (
               <small key={f.path}>
-                {f.path} · {f.state}
+                {f.owner || '준'} · {f.path} · {f.state}
               </small>
             ))
           : j?.diffs?.map((f) => <small key={f.file}>{f.file}</small>)}
@@ -673,7 +694,7 @@ export function OfficeWorkspace({
         )}
         {j?.canResume && (
           <button disabled={busy} onClick={() => change("resume")}>
-            이어서 실행
+            {j.canRevise ? "의견 반영해 다시 수정" : "이어서 실행"}
           </button>
         )}
         {j?.state === "검토 대기" && j.approved && (

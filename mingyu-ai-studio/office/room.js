@@ -5,7 +5,7 @@ export const palette = [
   "#70aae9",
   "#d599df",
   "#e6c158",
-  "#39c3c0",
+  "#39c3c0","#7291eb","#ff987a","#9cce72",
 ];
 const dark = "#392f37",
   brown = "#824833",
@@ -216,12 +216,12 @@ export function scene(
       ? 0
       : Math.floor(performance.now() / (active != null && !ending ? 145 : 240));
     c.putImageData(bg, 0, 0);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 9; i++) {
       const x =
-          50 +
-          88 * i +
+          30 +
+          60 * i +
           (meeting
-            ? (70 - 28 * i) *
+            ? (60 - 15 * i) *
               (still ? 1 : Math.min(1, (performance.now() - start) / 620))
             : 0),
         busy = active === i && !ending,
@@ -235,7 +235,7 @@ export function scene(
           "#9c5151",
           "#5e413a",
           "#233946",
-        ][i];
+        ][i % 6];
       const skin = [
         "#ffca92",
         "#ffd89e",
@@ -243,11 +243,11 @@ export function scene(
         "#ffbf91",
         "#cf895f",
         "#f6c297",
-      ][i];
+      ][i % 6];
       if (!meeting) {
-        r(x - 44, 110, 88, 21, "#b9704d");
-        r(x - 43, 111, 86, 18, focus === i || busy ? "#55a595" : "#bd694a");
-        for (let k = 0; k < 42; k++) r(x - 41 + k * 2, 127, 1, 2, "#ffcd85");
+        r(x - 30, 110, 60, 21, "#b9704d");
+        r(x - 29, 111, 58, 18, focus === i || busy ? "#55a595" : "#bd694a");
+        for (let k = 0; k < 28; k++) r(x - 27 + k * 2, 127, 1, 2, "#ffcd85");
       }
       b(x - 15, 83, 31, 30, "#5c6972");
       b(x - 11, y + 19, 23, 18, a);
@@ -324,8 +324,8 @@ export function scene(
     if (meeting) {
       b(68, 97, 404, 22, wood);
       b(62, 95, 416, 14, edge);
-      for (let k = 0; k < 6; k++) {
-        const x = 120 + 60 * k;
+      for (let k = 0; k < 9; k++) {
+        const x = 90 + 45 * k;
         b(x - 11, 97, 22, 9, paper);
         r(x - 8, 100, 15, 1, brown);
         r(x - 8, 103, 10, 1, brown);
@@ -351,7 +351,7 @@ export function scene(
     () => {
       if (!document.hidden) frame();
     },
-    active != null ? 50 : 220,
+    active != null ? 100 : 400,
   );
   return () => clearInterval(id);
 }

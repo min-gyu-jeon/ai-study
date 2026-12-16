@@ -84,7 +84,8 @@ def local_request(request):
             conn.request('POST',url.path,request.data,dict(request.header_items()))
             with conn.getresponse() as response:
                 if response.status!=200:
-                    raise OSError(f'HTTP {response.status}')
+                    detail=response.read(400).decode(errors='replace')
+                    raise OSError(f'HTTP {response.status} {detail}')
                 yield response
     finally:
         conn.close()

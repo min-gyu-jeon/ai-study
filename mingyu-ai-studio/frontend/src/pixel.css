@@ -99,7 +99,7 @@
 }
 .crew {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   background: #1c1e35;
   padding: 0 5px;
   gap: 2px;
