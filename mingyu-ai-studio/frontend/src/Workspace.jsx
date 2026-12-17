@@ -211,7 +211,7 @@ export function Explorer({
             <div className="bar">
               <b>프로젝트 기억</b>
               <small>
-                이 브라우저에 저장 · 요청마다 선택한 총괄과 담당자에게 전달
+                이 브라우저에 저장 · 업무 시작 시 지시 초안에 포함
               </small>
             </div>
             <textarea

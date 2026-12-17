@@ -1,5 +1,8 @@
+import OfficeMemory from "./OfficeMemory";
+import OfficeConversation from "./OfficeConversation";
+import LiveMetrics from "./LiveMetrics";
 import React, { useEffect, useRef, useState } from "react";
-import { ClipboardList, Clock, Coins, FileText, GitCompare, ScrollText, Send, Smile, Sparkles } from "lucide-react";
+import { ClipboardList, FileText, GitCompare, ScrollText, Send } from "lucide-react";
 import { Answer } from "./Workspace";
 import { ART_H, ART_W, S, paint, target } from "./officeScene";
 import "./office10.css";
@@ -23,7 +26,7 @@ const TABS = [
   ["report", "보고서", FileText],
   ["diff", "바뀐 파일", GitCompare],
   ["log", "진행 기록", ScrollText],
-  ["skills", "스킬", Sparkles],
+
 ];
 
 function when(t) {
@@ -133,7 +136,7 @@ function Staff({ m, picked, pick }) {
       </span>
       <em data-state={m.state}>{m.state}</em>
       {m.kind === "local" ? (
-        <span className="free10">로컬 모델이라 한도 없음</span>
+        <span className="free10">로컬 추론 · 컨텍스트 제한 적용</span>
       ) : m.quota?.checked ? (
         <span className="meters10">
           <Gauge label="5시간" value={m.quota.five} reset={m.quota.fiveReset} />
@@ -146,11 +149,11 @@ function Staff({ m, picked, pick }) {
   );
 }
 
-export default function TeamOffice({ api, projects, office, setOffice, reload, offline, focus, setFocus, orderTick, local, setLocal }) {
+export default function TeamOffice({ text, type, page, initialTab, manage, api, projects, office, setOffice, reload, offline, focus, setFocus, orderTick, local, setLocal }) {
   const [picked, pick] = useState(null);
   const input = useRef();
   const [detail, setDetail] = useState(null);
-  const [text, type] = useState("");
+
   const [saved, setSaved] = useState(() => {
     try { return JSON.parse(localStorage.getItem(preferenceKey)) || {} }
     catch { return {} }
@@ -170,19 +173,21 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
     setSaved(next);
     localStorage.setItem(preferenceKey, JSON.stringify(next));
   }
+  const [remember, setRemember] = useState(()=>localStorage.getItem("office.memory")!=="off");
+  const [mode, setMode] = useState("auto");
   const [to, send] = useState("leader");
   const [project, choose] = useState(() => localStorage.getItem("office10.project") || "");
-  const [tab, setTab] = useState("board");
+  const [tab, setTab] = useState(initialTab);
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
-  const [clock, setClock] = useState(Date.now());
+  const panel = useRef(null);
+  useEffect(()=>{
+    if (page===9 && focus) panel.current?.scrollIntoView({block:"start"});
+  },[focus,page]);
   useEffect(() => {
-    const tickClock = setInterval(() => setClock(Date.now()), 30000);
-    return () => clearInterval(tickClock);
-  }, []);
-  useEffect(() => {
-    if (orderTick) {
-      type("");
+    if (orderTick && !focus && page===9) {
+      setMode("auto");
+      choose(localStorage.getItem("office10.project") || "");
       input.current?.focus();
     }
   }, [orderTick]);
@@ -191,13 +196,18 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
   }, [local]);
 
   const visible = office.missions.filter((m) => !m.archived);
-  const mission =
-    office.missions.find((m) => m.id === focus) ||
+  const mission = focus ? office.missions.find((m) => m.id === focus) : orderTick ? null :
     visible.find((m) => [...RUNNING, "승인 대기"].includes(m.state)) ||
     visible[0];
+  const needsReview = mission?.state === "오류" && mission.review?.verdict === "수정 필요";
+  const needsSetup = Boolean(mission?.check?.environment?.length);
+  const awaitingReply = mission?.quick && RUNNING.includes(mission.state) &&
+    mission.project === project && Boolean(mission.local) === local;
+  const previous = (focus || !orderTick) && mission?.report && !mission.archived &&
+    mission.project === project && Boolean(mission.local) === local ? mission : null;
   const waiting = visible.filter((m) => m.state === "승인 대기" && m.id !== mission?.id);
   useEffect(() => {
-    if (!mission) return setDetail(null);
+    if (!mission || mission.quick || page!==9) return setDetail(null);
     let stop = false;
     api("/office/missions/" + mission.id)
       .then((d) => !stop && setDetail(d))
@@ -223,32 +233,28 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
             : m.job[1] === "report" ? "보고서 작성 중" : card?.title || "다른 업무 중",
     };
   });
-  const first = office.missions.at(-1)?.time;
-  const day = first ? Math.floor((Date.now() / 1000 - first) / 86400) + 1 : 1;
-  const done = office.missions.reduce((n, m) => n + (m.cards || []).filter((c) => c.state === "완료").length, 0);
-  const condition = office.members.length
-    ? Math.round(
-        (office.members.reduce(
-          (n, m) => n + (m.kind === "local" ? 1 : 1 - Math.max(m.quota?.five || 0, m.quota?.week || 0)),
-          0,
-        ) /
-          office.members.length) *
-          100,
-      )
-    : 100;
   const pickedMember = office.members.find((m) => m.id === picked);
   const recipient = to === "leader" ? "팀장" : office.members.find((m) => m.id === to)?.name;
 
+  function startFromAnswer() {
+    send("leader");
+    setMode("work");
+    if (!text.trim()) type("방금 제안한 내용을 바탕으로 구현해줘.");
+    requestAnimationFrame(()=>{input.current?.focus(); input.current?.select();});
+  }
+
   async function submit() {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || awaitingReply) return;
     wait(true);
     fail("");
     try {
-      const m = await api("/office/missions", { text: text.trim(), project, to, local, settings });
+      const m = await api("/office/missions", { text: text.trim(), project, to, local, settings, mode, remember, parent: previous?.id || "" });
+      setOffice(old => ({...old, missions: [m,...old.missions.filter(row=>row.id!==m.id)]}));
       setFocus(m.id);
       setTab(m.quick ? "report" : "board");
       type("");
-      reload();
+      if (m.fromChat) setMode("auto");
+      if (m.quick) requestAnimationFrame(() => input.current?.focus({preventScroll:true}));
     } catch (e) {
       fail(e.message);
     } finally {
@@ -280,83 +286,52 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
   const owner = (c) => office.members.find((m) => m.id === (c.owner || c.who));
   const skillName = (id) => office.skills.find((k) => k.id === id)?.title || id;
 
-  return (
-    <div className="game10">
-      <div className="hud10">
-        <strong>Mingyu Studio</strong>
-        <span title="첫 지시부터 지난 날">
-          <Clock /> {day}일째
-        </span>
-        <span title="끝낸 카드 수" className="coin10">
-          <Coins /> {done}
-        </span>
-        <span title="Codex의 남은 한도를 반영한 팀 컨디션">
-          <Smile /> 컨디션 {condition}%
-        </span>
-        <span className="grow10" />
-        <span>{new Date(clock).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}</span>
-      </div>
-
-      <div className="stage10">
-        <nav className="menu10" aria-label="아래 패널">
-          {TABS.map(([id, label, Icon]) => (
-            <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)} aria-pressed={tab === id}>
-              <Icon />
-              {label}
-            </button>
-          ))}
-        </nav>
-        <div className="view10">
-          <Scene members={members} board={board} picked={picked} onPick={pick} />
-        </div>
-        <div className="roster10" role="region" aria-label="팀원">
-          <div className="rosterHead10">
-            <b>팀원</b>
-            <button disabled={busy} onClick={refresh} title="Codex 사용 기록에서 한도를 다시 읽습니다.">
-              한도 확인
-            </button>
+  if(page===7) return <div className="game10"><section className="panel10"><h2>스킬 목록 · {office.skills.length}</h2>
+          <div className="skills10">
+            <p>
+              계획, 작업, 교차 검토, 조사 보고에 맞춰 단계별로 최대 3개를 선택합니다. 작업 카드에서 Codex는 원문을 참고하고, 로컬 모델은 요약을 받습니다.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>스킬</th>
+                  {office.members.map((m) => (
+                    <th key={m.id}>{m.name}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {office.skills.map((k) => (
+                  <tr key={k.id}>
+                    <td>
+                      <a href={k.url} target="_blank" rel="noreferrer">
+                        {k.title}
+                      </a>
+                      <small>{k.repo}</small>
+                    </td>
+                    {office.members.map((m) => (
+                      <td key={m.id} aria-label={k.members.includes(m.id) ? "사용" : "없음"}>
+                        {k.members.includes(m.id) ? "●" : ""}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          {office.members.map((m) => (
-            <Staff key={m.id} m={m} picked={picked === m.id} pick={() => pick(picked === m.id ? null : m.id)} />
-          ))}
-        </div>
-      </div>
-
-      <div className="console10">
-        <div className="to10" role="radiogroup" aria-label="받는 사람">
-          {[["leader", "팀장에게", "local"], ...office.members.map((m) => [m.id, m.name, m.kind])].map(([id, label, kind]) => (
-            <button
-              key={id}
-              role="radio"
-              aria-checked={to === id}
-              className={to === id ? "on" : ""}
-              disabled={local && kind !== "local"}
-              title={local && kind !== "local" ? "로컬 전용에서는 외부 AI에게 지시할 수 없습니다." : ""}
-              onClick={() => send(id)}
-            >
-              {label}
-            </button>
-          ))}
-          <label className="switch10" title="켜면 Gemma와 Qwen만 일하고 외부로 아무것도 보내지 않습니다.">
-            <input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} />
-            <span />
-            로컬 전용
-          </label>
-          <select
-            value={project}
-            aria-label="프로젝트"
-            onChange={(e) => {
-              choose(e.target.value);
-              localStorage.setItem("office10.project", e.target.value);
-            }}
-          >
-            <option value="">새 프로젝트 만들기</option>
-            {Object.keys(projects || {}).map((p) => (
-              <option key={p}>{p}</option>
-            ))}
-          </select>
-        </div>
-        <details className="models10">
+</section></div>;
+  if(page===3 || page===8) return <div className="game10"><section className="panel10">
+    <h2>{page===3?"AI 직원":"실행 현황"}</h2>
+    {page===8 && <LiveMetrics api={api} members={members}/>}
+    <div className="staffGrid">{members.map(m=><div key={m.id}>
+      <b style={{color:"var(--coin)"}}>{m.name} · {m.state}</b>
+      <p>{m.title} · {settings[m.id]?.model || m.model || "CLI 기본 모델"}</p>
+      {page===3 ? <small>{m.kind==="local"?"로컬 모델":local?"로컬 전용으로 배정 제외":"외부 AI"} · 스킬 {m.skills.length}개</small>
+       : <><p>{m.bubble || "배정된 작업 없음"}</p>
+       {m.kind==="local" ? <small>입력 길이에 따라 출력 예산 조정</small> :
+        m.quota?.checked ? <><Gauge label="5시간" value={m.quota.five} reset={m.quota.fiveReset}/><Gauge label="주간" value={m.quota.week} reset={m.quota.weekReset}/></> : <small>사용 한도 확인 전</small>}</>}
+    </div>)}</div>
+    {page===3 ? (        <details open className="models10">
           <summary>모델 · 추론 강도 <small>{describe(settings)}</small></summary>
           <div>
             {office.members.filter(m => settings[m.id]).map(({id, name}) => {
@@ -378,6 +353,57 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
           </div>
           <small>이 브라우저에 저장되며 다음 지시부터 적용됩니다. 심층 추론은 시간이 더 걸릴 수 있습니다.</small>
         </details>
+) : <>
+      <h3>오류 및 인계 기록</h3>
+      {office.missions.flatMap(m=>[m.error,...m.cards.flatMap(c=>c.notes||[])].filter(Boolean).map((note,i)=>
+        <details key={m.id+i}><summary>{m.text.slice(0,55)}</summary><pre>{note}</pre></details>)).slice(0,15)}
+      {!office.missions.some(m=>m.error||m.cards.some(c=>c.notes?.length)) && <small>기록된 오류가 없습니다.</small>}
+    </>}
+    </section></div>
+  const composer = <>
+      <div className="console10">
+        <div className="to10" role="radiogroup" aria-label="받는 사람">
+          {[["leader", "팀장에게", "local"], ...office.members.map((m) => [m.id, m.name, m.kind])].map(([id, label, kind]) => (
+            <button
+              key={id}
+              role="radio"
+              aria-checked={to === id}
+              className={to === id ? "on" : ""}
+              disabled={local && kind !== "local"}
+              title={local && kind !== "local" ? "로컬 전용에서는 외부 AI에게 지시할 수 없습니다." : ""}
+              onClick={() => send(id)}
+            >
+              {label}
+            </button>
+          ))}
+          <select
+            value={project}
+            aria-label="프로젝트"
+            onChange={(e) => {
+              choose(e.target.value);
+              localStorage.setItem("office10.project", e.target.value);
+            }}
+          >
+            <option value="">새 프로젝트 만들기</option>
+            {Object.keys(projects || {}).map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        </div>
+        <button className="modelLink" onClick={manage}>직원별 모델 설정</button>
+        <div className="to10" role="group" aria-label="응답 방식">
+          {[["auto","자동"],["chat","대화"],["work","작업"]].map(([id,label]) =>
+            <button key={id} className={mode===id?"on":""} aria-pressed={mode===id} onClick={()=>setMode(id)}>{label}</button>)}
+          {previous?.quick && <button onClick={startFromAnswer}>이 답변으로 작업하기</button>}
+          <small>{awaitingReply ? "답변을 기다리는 동안 다음 질문을 적어두세요." : previous ? "이어서 대화 · "+previous.text.slice(0,36) : "새 대화"}</small>
+        </div>
+        {mode==="work" && to==="leader" && previous?.quick && <small>이전 답변을 팀장에게 전달합니다. 작업 범위를 적고 보내기를 누르세요. 승인 전에는 복사본에서만 작업합니다.</small>}
+        <OfficeMemory key={JSON.stringify([project,local,previous?.id])} api={api} project={project}
+          local={local} parent={previous?.id || ""} used={previous?.memoryIds || []}
+          remember={remember} toggle={value=>{
+            setRemember(value);
+            localStorage.setItem("office.memory",value?"on":"off");
+          }}/>
         <div className="say10">
           <textarea
             ref={input}
@@ -385,24 +411,29 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
             value={text}
             aria-label={recipient + "에게 보낼 지시"}
             placeholder={
+              mode === "chat" ? "질문하거나 앞선 답변에 이어서 말하세요. 파일은 변경하지 않습니다." :
               to === "leader"
                 ? "팀장에게 일을 맡기세요. 팀장이 카드로 나눠 팀원에게 배정합니다."
                 : recipient + "에게 바로 맡길 일을 적으세요."
             }
             onChange={(e) => type(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit();
+              if (!e.nativeEvent.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey || (mode==="chat" && !e.shiftKey))) {
+                e.preventDefault();
+                submit();
+              }
             }}
           />
-          <button className="go10" disabled={busy || !text.trim()} onClick={submit}>
+          <button className="go10" disabled={busy || awaitingReply || !text.trim()} onClick={submit}>
             <Send />
             보내기
           </button>
         </div>
         <small>
+          {mode==="chat" && "읽기 전용 · Enter로 전송, Shift+Enter로 줄바꿈. "}
           {local
             ? "로컬 전용: Gemma와 Qwen만 일하고 외부로 아무것도 보내지 않습니다."
-            : "질문은 바로 답하고, 작업은 팀장이 카드로 나눕니다."}{" "}
+            : mode==="chat" ? "선택한 프로젝트의 문서 발췌를 참고합니다." : "질문은 바로 답하고, 작업은 팀장이 카드로 나눕니다."}{" "}
           승인하기 전에는 원본 프로젝트를 바꾸지 않습니다. Ctrl+Enter로 보낼 수 있습니다.
         </small>
         {waiting.length > 0 && (
@@ -417,6 +448,42 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
           {error || offline}
         </div>
       )}
+
+  </>;
+  return (
+    <div className="game10">
+      <div className="hud10">
+        <strong>팀 오피스</strong>
+        <span>진행 중 {visible.filter(m=>RUNNING.includes(m.state)).length}</span>
+        <span className="coin10">승인 대기 {visible.filter(m=>m.state==="승인 대기").length}</span>
+      </div>
+
+      <div className="stage10">
+        <nav className="menu10" aria-label="아래 패널">
+          {TABS.map(([id, label, Icon]) => (
+            <button key={id} className={tab === id ? "on" : ""} onClick={() => {setTab(id); panel.current?.scrollIntoView({block:"start"})}} aria-pressed={tab === id}>
+              <Icon />
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className="view10">
+          <Scene members={members} board={board} picked={picked} onPick={pick} />
+        </div>
+        <div className="roster10" role="region" aria-label="팀원">
+          <div className="rosterHead10">
+            <b>팀원</b>
+            <button disabled={busy} onClick={refresh} title="Codex 사용 기록에서 한도를 다시 읽습니다.">
+              한도 확인
+            </button>
+          </div>
+          {office.members.map((m) => (
+            <Staff key={m.id} m={m} picked={picked === m.id} pick={() => pick(picked === m.id ? null : m.id)} />
+          ))}
+        </div>
+      </div>
+
+      {!mission?.quick && composer}
 
       {pickedMember && (
         <section className="panel10 talk10">
@@ -443,13 +510,14 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
         </section>
       )}
 
-      <section className="panel10">
+      <section className="panel10" ref={panel} style={{scrollMarginTop:75}}>
+        {mission && !mission.quick && <nav className="detailTabs">{TABS.map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}>{label}</button>)}</nav>}
         {mission ? (
           <>
             <div className="panelHead10">
               <h3 className="title10">
                 <em data-state={mission.state}>{mission.state}</em>
-                {mission.text.length > 90 ? mission.text.slice(0, 89) + "…" : mission.text}
+                {mission.quick ? "대화" : mission.text.length > 90 ? mission.text.slice(0, 89) + "…" : mission.text}
               </h3>
               <div className="actions10">
                 {RUNNING.includes(mission.state) && (
@@ -457,7 +525,10 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
                     지시 취소
                   </button>
                 )}
-                {mission.state === "승인 대기" && (
+                {["오류", "취소"].includes(mission.state) && !mission.archived && !needsReview && !needsSetup && (
+                  <button className="go10" disabled={busy} onClick={() => act("retry")}>이어서 재시도</button>
+                )}
+                {mission.state === "승인 대기" && mission.review?.verdict !== "수정 필요" && mission.check?.ok!==false && (
                   <>
                     <button disabled={busy} onClick={() => act("discard")}>
                       버리기
@@ -485,30 +556,30 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
               </div>
             </div>
             <p className="meta10">
-              {mission.quick ? "질문" : mission.project || mission.artifact || "새 프로젝트"}
+              {mission.project || mission.artifact || (mission.quick ? "일반 대화" : "새 프로젝트")}
               {mission.local ? ", 로컬 전용" : ""}
               {mission.summary && !mission.quick ? `. ${mission.summary}` : ""}
             </p>
-            {mission.settings && <p className="meta10">접수 당시 설정 · {describe(mission.settings)}</p>}
+            {mission.settings && !mission.quick && <p className="meta10">접수 당시 설정 · {describe(mission.settings)}</p>}
+            {mission.fromChat && <button className="modelLink" onClick={()=>setFocus(mission.fromChat)}>작업을 시작한 대화 보기</button>}
+            {mission.quick && mission.cards[0]?.sources?.length>0 && <details><summary>참고한 파일 {mission.cards[0].sources.length}개</summary>
+              {mission.cards[0].sources.map(file=><div key={file}>{file}</div>)}</details>}
             {mission.error && <div className="alert10">{mission.error}</div>}
+            {mission.state === "오류" && (needsReview || needsSetup) && (
+              <div className="review10 bad">
+                {needsReview && mission.review.issues.map((issue,k) => <p key={k}><code>{issue.file}</code> · {issue.problem}</p>)}
+                {needsSetup && <p>검사 환경에 {mission.check.environment.join(", ")} 설치 후 다시 검사하세요.</p>}
+                {!mission.archived && <button disabled={busy} onClick={() => act("retry")}>
+                  {needsSetup ? "환경 변경 후 재검사" : mission.check?.ok === false ? "실패한 검사 다시 실행" : "검토 지적 사항 수정"}
+                </button>}
+              </div>
+            )}
           </>
         ) : (
           <p className="empty10">아직 지시가 없습니다. 위 콘솔에서 팀장에게 첫 일을 맡겨 보세요.</p>
         )}
 
-        {mission?.quick && (
-          <div className="answer10">
-            {mission.report ? (
-              <>
-                <small>{office.members.find((m) => m.id === mission.reporter)?.name}의 답변</small>
-                <Answer text={mission.report} />
-              </>
-            ) : (
-              <p>{office.members.find((m) => m.id === mission.cards[0]?.who)?.name || "팀원"}이 답을 쓰고 있습니다.</p>
-            )}
-          </div>
-        )}
-
+        {mission?.quick && <OfficeConversation key={mission.id} mission={mission} members={office.members} api={api}/>}
         {tab === "board" && mission && !mission.quick && (
           <div className="kanban10">
             {COLUMNS.map(([label, states]) => (
@@ -527,6 +598,9 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
                         {c.state === "실패" ? ", 실패" : ""}
                       </small>
                       {c.files?.length > 0 && <code>{c.files.join(" ")}</code>}
+                      {c.delegation && <small className="handoff10">위임 · {c.delegation}</small>}
+                      {c.sources?.length>0 && <details><summary>참고한 파일 {c.sources.length}개</summary>
+                        {c.sources.map(file=><div key={file}>{file}</div>)}</details>}
                       {c.skills?.length > 0 && (
                         <span className="chips10">
                           {c.skills.map((k) => (
@@ -535,7 +609,7 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
                         </span>
                       )}
                       {c.repair && <span className="chips10"><i className="fix10">자동 수리</i></span>}
-                      {c.notes?.length > 0 && <small className="handoff10">{c.notes.at(-1).slice(0, 160)}</small>}
+                      {c.notes?.length > 0 && c.notes.at(-1)!==c.delegation && <small className="handoff10">{c.notes.at(-1).slice(0, 160)}</small>}
                       {c.result && (
                         <details>
                           <summary>결과 보기</summary>
@@ -553,9 +627,18 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
           <div className="report10">
             {mission.check && (
               <p className={"check10 " + (mission.check.ok ? "ok" : "bad")}>
-                최종 검사 {mission.check.ok ? "통과" : "실패"} ({mission.check.kind})
+                {mission.check.stages ? "자동 검사" : "기존 검사"} {mission.check.ok ? "통과" : "실패"} ({mission.check.kind})
               </p>
             )}
+            {mission.check?.stages?.map((s,k) => (
+              <details key={k} open={s.ok===false}>
+                <summary>{s.ok == null ? "참고" : s.ok ? "통과" : "실패"} · {s.name}</summary>
+                <pre>{s.detail}</pre>
+              </details>
+            ))}
+            {mission.review?.requirements?.map((r,k) => (
+              <p key={k}>{r.status} · {r.goal} <code>{r.file}</code></p>
+            ))}
             {mission.review && (
               <div className={"review10 " + (mission.review.verdict === "수정 필요" ? "bad" : "")}>
                 <b>
@@ -605,7 +688,7 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
           </div>
         )}
 
-        {tab === "log" && mission && (
+        {tab === "log" && mission && !mission.quick && (
           <ol className="events10">
             {(mission.events || []).map((e, i) => (
               <li key={i}>
@@ -616,41 +699,8 @@ export default function TeamOffice({ api, projects, office, setOffice, reload, o
           </ol>
         )}
 
-        {tab === "skills" && (
-          <div className="skills10">
-            <p>
-              카드 내용과 파일 종류에 맞는 스킬을 자동으로 붙입니다. Codex는 SKILL.md 전체를 읽고, 로컬 모델은 짧은 요약을 받습니다.
-            </p>
-            <table>
-              <thead>
-                <tr>
-                  <th>스킬</th>
-                  {office.members.map((m) => (
-                    <th key={m.id}>{m.name}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {office.skills.map((k) => (
-                  <tr key={k.id}>
-                    <td>
-                      <a href={k.url} target="_blank" rel="noreferrer">
-                        {k.title}
-                      </a>
-                      <small>{k.repo}</small>
-                    </td>
-                    {office.members.map((m) => (
-                      <td key={m.id} aria-label={k.members.includes(m.id) ? "사용" : "없음"}>
-                        {k.members.includes(m.id) ? "●" : ""}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </section>
+      {mission?.quick && composer}
     </div>
   );
 }

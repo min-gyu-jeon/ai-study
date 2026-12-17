@@ -1,7 +1,8 @@
+import MissionList from "./MissionList";
 import { Usage } from "./Studio7";
 import { SkillList } from "./Studio6";
 import React, { useEffect, useState, useRef } from "react";
-import measured from "../../benchmarks/results.json";
+
 import { createRoot } from "react-dom/client";
 import {
   Archive,
@@ -66,6 +67,7 @@ function outcome(j) {
 }
 
 const base = "http://127.0.0.1:8000";
+api.stream = path => new EventSource(base + path);
 async function api(path, body) {
   if (window.__studioPreview) {
     if (path.startsWith("/studio"))
@@ -94,12 +96,12 @@ const nav = [
   ["AI 오피스", Armchair],
   ["프로젝트", FolderOpen],
   ["작업 기록", History],
-  ["직원 관리", Users],
+  ["AI 직원", Users],
   ["설정", SlidersHorizontal],
   ["업무 관리", PanelLeft],
   ["결과물", FileCode2],
-  ["스킬 관리", Boxes],
-  ["모니터링", Monitor],
+  ["스킬 목록", Boxes],
+  ["실행 현황", Monitor],
   ["팀 오피스", Users],
 ];
 const modes = ["질문", "디자인", "코드 검토", "수정안"];
@@ -111,7 +113,6 @@ import "./studio4.css";
 import { Result, Filters, matches } from "./Visibility";
 import "./visibility.css";
 import {
-  OfficeWorkspace,
   Attachments,
   VerifiedDraft,
   rooms,
@@ -202,16 +203,26 @@ function App() {
   const [office, setOffice] = useState({ members: [], missions: [], skills: [] });
   const [officeError, setOfficeError] = useState("");
   const [focusMission, setFocusMission] = useState("");
-  const [orderTick, newOrder] = useState(0);
+  const [teamDraft, writeDraft] = useState("");
+  const [orderTick, newOrder] = useState(null);
+  const [initialTab, startTab] = useState("board");
+  function startTeam(name, draft="") {
+    localStorage.setItem("office10.project", name || "");
+    writeDraft(draft);
+    newOrder({project:name || ""});
+    setFocusMission("");
+    startTab("board");
+    go(9);
+  }
   const [localOnly, setLocalOnly] = stored("office10.local", false);
   const reloadOffice = React.useCallback(async () => {
     try {
-      setOffice(await api("/office"));
+      setOffice(await api("/office" + (focusMission ? "?focus="+encodeURIComponent(focusMission) : "")));
       setOfficeError("");
     } catch {
       setOfficeError("서버에 연결할 수 없습니다. Studio 서버가 켜져 있는지 확인하세요.");
     }
-  }, []);
+  }, [focusMission]);
   useEffect(() => {
     let stop = false,
       timer;
@@ -224,7 +235,7 @@ function App() {
       stop = true;
       clearTimeout(timer);
     };
-  }, [page]);
+  }, [page, reloadOffice]);
   const threads = office.missions.filter((m) => !m.archived === !shelf);
   const shelved = office.missions.filter((m) => m.archived).length;
   async function tidy(path) {
@@ -456,34 +467,9 @@ function App() {
     go(2);
     select(id);
   }
-  function enter(j) {
-    go(0);
-    choose(destination(j));
-    rememberRoom(j.id);
-    select(j.id);
-    setPanel("status");
-    pick([]);
-    configure(fresh);
-    type("");
-    chat(j.direct ?? -1);
-    setLaunch(
-      j.direct >= 0
-        ? "chat"
-        : j.localOnly || launch === "local"
-          ? "local"
-          : "auto",
-    );
-    meet(false);
-    toggle(false);
-  }
+  function enter(j) { open(j.id); }
   function newJob(p = project) {
-    rememberRoom("");
-    go(0);
-    select("");
-    setPanel("status");
-    switchProject(p);
-    toggle(false);
-    setTimeout(() => input.current?.focus(), 50);
+    startTeam(p, job?.title || "");
   }
   const steering =
     page === 0 &&
@@ -771,14 +757,16 @@ function App() {
             setMode("질문");
             pick([]);
             setFocusMission("");
-            newOrder((n) => n + 1);
+            writeDraft("");
+            newOrder({project:localStorage.getItem("office10.project") || ""});
+            startTab("board");
             go(9);
           }}
         >
           <Plus />새 지시
         </button>
         <label>워크스페이스</label>
-        {[9, 1, 5, 3, 4]
+        {[9, 1, 5, 6, 3, 7, 8, 4]
           .map((i) => [...nav[i], i])
           .map(([name, Icon, i]) => (
             <button
@@ -813,7 +801,7 @@ function App() {
             <div className="recentRow" key={m.id}>
               <button
                 onClick={() => {
-                  setFocusMission(m.id);
+                  startTab("board"); setFocusMission(m.id);
                   go(9);
                 }}
                 className={page === 9 && focusMission === m.id ? "selected" : ""}
@@ -846,7 +834,7 @@ function App() {
         <div className="bottom">
           <Monitor />
           <div>
-            로컬 워크스페이스<small>Studio 10.0</small>
+            로컬 워크스페이스<small>팀 오피스</small>
           </div>
         </div>
       </aside>
@@ -859,19 +847,6 @@ function App() {
           <ChevronRight />
           {nav[page][0]}
           <div className="spacer" />
-          {page === 0 && (
-            <button title="실행 모드" onClick={() => input.current?.focus()}>
-              {launch === "auto"
-                ? allowCodex
-                  ? "⚡ 자동 + Codex"
-                  : "⚡ 자동"
-                : launch === "local"
-                  ? "로컬 전용"
-                  : launch === "chat"
-                    ? "대화"
-                    : "전문가"}
-            </button>
-          )}
           <button
             className="theme"
             aria-label={night ? "라이트 모드" : "다크 모드"}
@@ -880,47 +855,16 @@ function App() {
           >
             {night ? <Sun /> : <Moon />}
           </button>
-          {page === 9 ? (
-            <button
-              onClick={() => setLocalOnly(!localOnly)}
-              aria-pressed={localOnly}
-              title={localOnly ? "Gemma4와 Qwen4만 일합니다. 외부로 아무것도 보내지 않습니다." : "Codex도 함께 일합니다."}
-            >
-              <i className={localOnly ? "offline" : "dot"} />
-              {localOnly ? "로컬 전용" : "Codex 사용"}
-            </button>
-          ) : (
-          <button onClick={() => go(4)}>
-            <i className={online ? "dot" : "offline"} />
-            {(page === 0 ? launch !== "expert" || local : local)
-              ? online
-                ? launch === "auto" && allowCodex
-                  ? "로컬 + Codex"
-                  : "로컬 전용"
-                : "모델 확인"
-              : online
-                ? "Codex 총괄"
-                : "로그인 확인"}
+          <button aria-pressed={localOnly} onClick={()=>setLocalOnly(!localOnly)}
+            title="다음 팀 업무의 외부 AI 사용 여부">
+            <i className={localOnly ? "offline" : "dot"} />
+            {localOnly ? "로컬 전용" : "외부 AI 허용"}
           </button>
-          )}
           <button aria-label="설정" onClick={() => go(4)}>
             <SlidersHorizontal />
           </button>
         </header>
         <article className={page === 0 ? "workspace5" : page === 9 ? "officePage" : ""}>
-          {[5, 6, 2, 7, 8, 4].includes(page) && (
-            <div className="tabs">
-              {([4, 7, 8].includes(page) ? [4, 7, 8] : [5, 2, 6]).map((i) => (
-                <button
-                  key={i}
-                  className={page === i ? "on" : ""}
-                  onClick={() => go(i)}
-                >
-                  {nav[i][0]}
-                </button>
-              ))}
-            </div>
-          )}
           {toast && (
             <div className="bar toast" role="status">
               <button
@@ -945,303 +889,26 @@ function App() {
               </button>
             </div>
           )}
-          {page !== 0 && page !== 9 && !key && (
+          {[1,2,4].includes(page) && !key && (
             <div className="heading">
               <h1>{nav[page][0]}</h1>
             </div>
-          )}
-          {page === 0 && (
-            <>
-              <OfficeWorkspace
-                {...{
-                  api,
-                  officeProps,
-                  project,
-                  change,
-                  busy,
-                  go,
-                  open,
-                  panel,
-                  setPanel,
-                  talk,
-                  enter,
-                  jobs,
-                  contact,
-                  launch,
-                  projectMemory,
-                  enableMemory,
-                  semantic,
-                  dense,
-                }}
-                job={job?.id === key ? job : null}
-                loading={!!key && !job}
-                room={room}
-              >
-                <div className="composer ws">
-                  <div className="tabs">
-                    {[
-                      ["auto", "자동"],
-                      ["chat", "대화"],
-                      ["local", "로컬 전용"],
-                      ["expert", "전문가"],
-                    ].map(([id, label]) => (
-                      <button
-                        key={id}
-                        aria-pressed={launch === id}
-                        className={launch === id ? "on" : ""}
-                        onClick={() => {
-                          setLaunch(id);
-                          chat(-1);
-                          configure(fresh);
-                          toggle(false);
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  {project && studio.agentGuides?.includes(project) && !steering && (
-                    <small>AGENTS.md · 요청 시 프로젝트 지침 자동 참조</small>
-                  )}
-                  {automatic && project && !steering && (
-                    <label><input type="checkbox" checked={forkProject} onChange={e=>setForkProject(e.target.checked)} />
-                      새 폴더에서 확장 · 소스와 패키지 설정 복사
-                    </label>
-                  )}
-                  {launch === "auto" && !steering && (
-                    <details className="auto7">
-                      <summary>
-                        {allowCodex
-                          ? "Codex 허용 · 최대 " + callLimit + "회"
-                          : "로컬 우선 · Codex 꺼짐"}
-                      </summary>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={allowCodex}
-                          onChange={(e) => allow(e.target.checked)}
-                        />
-                        이 프로젝트에서 자동 작업에 Codex 사용 허용
-                      </label>
-                      <small>
-                        허용하면 요청, 대화·기억, 관련 코드와 검사 결과가 외부로
-                        전송될 수 있습니다. 모드 또는 프로젝트를 바꾸면
-                        해제됩니다.
-                      </small>
-                      {allowCodex && (
-                        <>
-                          <label>
-                            작업당 최대 호출{" "}
-                            <select
-                              value={callLimit}
-                              onChange={(e) => limit(+e.target.value)}
-                            >
-                              {[1, 3, 5, 10, 20, 30].map((n) => (
-                                <option key={n}>{n}</option>
-                              ))}
-                            </select>
-                          </label>
-                          {codexPicker}
-                          <small>
-                            추론 기본값은 난이도에 따라 자동 선택합니다. 한도
-                            도달 또는 연결 실패 시 로컬로 계속합니다.
-                          </small>
-                        </>
-                      )}
-                    </details>
-                  )}
-                  {launch === "expert" && (
-                    <div className="tabs">
-                      {modes.map((m) => (
-                        <button
-                          key={m}
-                          className={m === mode ? "on" : ""}
-                          onClick={() => {
-                            setMode(m);
-                            toggle(false);
-                          }}
-                        >
-                          {m}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {contact >= 0 && (
-                    <button onClick={() => chat(-1)}>
-                      {" "}
-                      {studio.staff[contact]?.[0]}와 1:1 대화 ×
-                    </button>
-                  )}
-                  <textarea
-                    disabled={busy}
-                    ref={input}
-                    maxLength={steering ? 1000 : 3000}
-                    value={title}
-                    placeholder={
-                      steering
-                        ? "추가 지시를 보내면 다음 단계에서 계획을 갱신합니다."
-                        : automatic
-                          ? "예시 · 할 일 관리 웹앱을 만들어줘"
-                          : mode === "수정안"
-                            ? "어느 부분을 어떻게 수정할까요?"
-                            : "팀에 어떤 작업을 맡길까요?"
-                    }
-                    onChange={(e) => type(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (
-                        e.key === "Enter" &&
-                        !e.shiftKey &&
-                        !e.nativeEvent.isComposing
-                      ) {
-                        e.preventDefault();
-                        submit();
-                      }
-                    }}
-                  />
-                  <div className="controls">
-                    <Attachments
-                      {...{ api, project, selected, pick, type, fail }}
-                    />
-                    <div className="pick">
-                      <FolderOpen />
-                      <select
-                        aria-label="프로젝트 선택"
-                        value={project}
-                        onChange={(e) => {
-                          switchProject(e.target.value);
-                          toggle(false);
-                        }}
-                      >
-                        <option value="">일반 · 새 프로젝트</option>
-                        {Object.keys(studio.projects).map((p) => (
-                          <option key={p}>{p}</option>
-                        ))}
-                      </select>
-                      <ChevronDown />
-                    </div>
-                    {launch === "expert" && mode === "수정안" && (
-                      <label
-                        title={manual ? "반복·예약 시 자동 저장 불가" : ""}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={auto && !manual}
-                          disabled={manual}
-                          onChange={(e) => toggle(e.target.checked)}
-                        />
-                        이번만 자동 저장
-                      </label>
-                    )}
-                    <button
-                      className="send"
-                      disabled={
-                        steering
-                          ? busy || !title.trim() || title.length > 1000
-                          : (launch === "expert" && !!invalid) ||
-                            (!!room && (!job || activeJob)) ||
-                            !title.trim() ||
-                            busy ||
-                            !online ||
-                            (!automatic &&
-                              launch === "expert" &&
-                              mode === "수정안" &&
-                              !project)
-                      }
-                      onClick={submit}
-                      aria-label={steering ? "추가 지시" : "작업 시작"}
-                      title={
-                        steering
-                          ? "추가 지시"
-                          : running
-                            ? "대기열에 추가"
-                            : "작업 시작"
-                      }
-                    >
-                      {steering
-                        ? "추가 지시"
-                        : activeJob
-                          ? "진행 중"
-                          : busy
-                            ? "접수 중"
-                            : running
-                              ? "대기열에 추가"
-                              : options.due
-                                ? "예약 등록"
-                                : "작업 시작"}
-                      <ArrowUp />
-                    </button>
-                  </div>
-                  {launch === "expert" && (
-                    <div className="configRows">
-                      {" "}
-                      {picker4}
-                      {!local && (
-                        <details className="settingsBox" open={!!invalid}>
-                          <summary>
-                            Codex 모델 및 추론 강도
-                            <span>
-                              {codexModel || "기본 모델"} · {effort || "기본값"}
-                            </span>
-                          </summary>
-                          {codexPicker}
-                        </details>
-                      )}
-                      <Options
-                        {...{
-                          options,
-                          mode,
-                          project,
-                          selected,
-                          go,
-                          auto,
-                          skills,
-                        }}
-                        profiles={activeProfiles}
-                        update={(v) => configure({ ...options, ...v })}
-                      />
-                    </div>
-                  )}
-                </div>
-                {!online && (
-                  <small className="red">
-                    {launch === "expert" && !local
-                      ? "Codex 로그인을 확인하세요."
-                      : "로컬 모델 연결을 확인하세요."}
-                  </small>
-                )}
-                {launch === "expert" && !local && (
-                  <small>
-                    요청과 대화, 참조 코드 및 지침을 Codex로 전송합니다.{" "}
-                    {auto && !manual && "검토 통과 시 원본에 자동 저장합니다."}
-                  </small>
-                )}
-              </OfficeWorkspace>
-            </>
           )}
           {page === 1 && (
             <Explorer
               key={project}
               {...{ api, studio, project, selected, pick, memory }}
               choose={switchProject}
-              start={() => newJob()}
+              start={() => startTeam(project, [selected.length ? "대상 파일: "+selected.join(", ") : "", memory && "프로젝트 규칙: "+memory].filter(Boolean).join("\n")+"\n")}
               remember={(v) => memo({ ...memories, [project]: v })}
             />
           )}
-          {(page === 5 || page === 6) && (
-            <Board jobs={jobs} open={open} results={page === 6} />
-          )}
-          {page === 7 && (
-            <>
-              <SkillList
-                {...{ studio, disabledSkills, disable, thinking, setThinking }}
-              />
-              <TeamEditor api={api} skill items={allSkills} set={saveSkills} />
-            </>
-          )}
-          {page === 8 && <MonitorPage {...{ api, jobs, studio }} />}
-          {page === 9 && (
+          {officeError && page !== 9 && <p role="alert">{officeError}</p>}
+          {[5,6].includes(page) && <MissionList key={page} api={api} missions={office.missions} results={page===6}
+            history={()=>go(2)} open={id=>{setFocusMission(id); startTab(page===6?"report":"board"); go(9)}}/>}
+          {[9,3,7,8].includes(page) && (
             <React.Suspense fallback={<p>팀 오피스를 여는 중…</p>}>
-              <TeamOffice
+              <TeamOffice key={page} page={page} initialTab={initialTab} manage={()=>go(3)}
                 api={api}
                 projects={studio.projects}
                 office={office}
@@ -1250,7 +917,7 @@ function App() {
                 offline={officeError}
                 focus={focusMission}
                 setFocus={setFocusMission}
-                orderTick={orderTick}
+                orderTick={orderTick} text={teamDraft} type={writeDraft}
                 local={localOnly}
                 setLocal={setLocalOnly}
               />
@@ -1267,11 +934,6 @@ function App() {
           )}
           {page === 2 && key && (
             <>
-              {job && (
-                <button className="solid" onClick={() => enter(job)}>
-                  오피스에서 대화 이어가기
-                </button>
-              )}
               <button className="back" onClick={() => go(2)}>
                 <ArrowLeft />
                 작업 기록
@@ -1599,35 +1261,8 @@ function App() {
               )}
             </>
           )}
-          {page === 3 && (
-            <>
-              <p>
-                민규·하루·루미·테오는 Gemma, 소라·준은 Qwen4를 기본으로
-                사용합니다. 직원별 변경은 다음 업무부터 적용됩니다.
-              </p>
-              {picker4}
-              {!local && codexPicker}
-              <div className="card">{studio.staff.map((s, i) => staff(i))}</div>
-              <SkillList
-                {...{ studio, disabledSkills, disable, thinking, setThinking }}
-              />
-              <TeamEditor api={api} items={profiles} set={saveProfiles} />
-            </>
-          )}
           {page === 4 && (
             <div className="card">
-              <button
-                onClick={async () =>
-                  alert(
-                    window.Notification
-                      ? await Notification.requestPermission()
-                      : "브라우저 알림 미지원",
-                  )
-                }
-              >
-                작업 완료 브라우저 알림 켜기
-              </button>
-              <Usage jobs={jobs} studio={studio} />
               <h2>화면 테마</h2>
               <div className="tabs themes">
                 {[
@@ -1646,106 +1281,16 @@ function App() {
                 ))}
               </div>
               <hr />
-              <h2>총괄 민규 · 다음 작업</h2>
-              {picker4}
-              {!local && codexPicker}
-              <hr />
-              <h2>로컬 대화 모델</h2>
-              <p>
-                일반 대화와 자동 모드의 질문 답변 ·{" "}
-                {studio.chatModel || "기본 로컬 모델 사용"}
-              </p>
-              <details>
-                <summary>RTX A6000에서 측정한 한국어 추론과 응답 시간</summary>
-                <div style={{ overflowX: "auto" }}>
-                  <table
-                    style={{
-                      width: "100%",
-                      textAlign: "left",
-                      whiteSpace: "nowrap",
-                      borderSpacing: "10px",
-                    }}
-                  >
-                    <thead>
-                      <tr>
-                        <th>모델</th>
-                        <th>정답 먼저</th>
-                        <th>검증 먼저</th>
-                        <th>후속 대화</th>
-                        <th>첫 응답</th>
-                        <th>64토큰</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {measured.map((r) => (
-                        <tr key={r.model}>
-                          <td>{r.model}</td>
-                          <td>{r.direct}/12</td>
-                          <td>
-                            {r.checked}/12{" "}
-                            {r.cutoff > 0 && (
-                              <small>길이 초과 {r.cutoff}건</small>
-                            )}
-                          </td>
-                          <td>{r.followup}/4</td>
-                          <td>{r.first.toFixed(2)}초</td>
-                          <td>{r.elapsed.toFixed(2)}초</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <small>
-                  후속 대화는 별도 4문제에서 답의 의미를 평가했습니다. 추론은
-                  자체 문제 12개 · 지정된 줄의 정답 형식과 응답 완료 여부를
-                  채점했습니다. 시간은 모델 준비 후 같은 요청을 3회 측정한
-                  중앙값입니다. 실제 대기 시간은 작업량에 따라 달라집니다.
-                </small>
-              </details>
-              <hr />
-              <h2>모델 연결</h2>
-              <p>
-                Codex ·{" "}
-                {local
-                  ? "로컬 모드에서 확인 생략"
-                  : studio.codex
-                    ? "로그인됨"
-                    : "터미널에서 codex login 필요"}{" "}
-                · 업무 배정 및 최종 검토
-              </p>
-              <p>
-                Qwen4 35B-A3B · 127.0.0.1:11442 ·{" "}
-                {studio.qwenReady ? "연결됨" : "준비 중 또는 연결 끊김"}
-              </p>
-              <p>Ollama · 127.0.0.1:11434</p>
-              {studio.models
-                .filter((m) => m !== studio.qwen4)
-                .map((m) => (
-                  <p key={m}>✓ {m}</p>
-                ))}
-              <button className="solid" onClick={refresh}>
-                연결 다시 확인
-              </button>
-              <hr />
+              <h2>팀 업무</h2>
+              <label><input type="checkbox" checked={localOnly} onChange={e=>setLocalOnly(e.target.checked)}/> 로컬 전용</label>
+              <button onClick={()=>go(3)}>직원별 모델과 추론 강도 설정</button>
+              <hr/>
               <h2>저장 및 개인정보</h2>
               <p>
-                작업 기록과 백업은 이 PC의 mingyu-ai-studio/database에
-                보관됩니다. 하이브리드 작업에서는 요청, 코드 발췌와 직원 답변을
-                Codex에 전송합니다. 로컬 전용 요청은 이 PC의 모델에서
-                처리합니다. 모델 선택은 브라우저에 저장됩니다. 수정안은
-                기본적으로 승인 후 적용합니다.
+                작업 기록과 백업은 이 PC의 mingyu-ai-studio/database에 저장됩니다.
+                외부 AI를 허용하면 지시와 프로젝트 코드가 Codex로 전달될 수 있습니다.
+                로컬 전용 팀 업무에는 Gemma와 Qwen만 참여합니다.
               </p>
-              <button
-                className="back"
-                onClick={() => {
-                  studio.staff.forEach((_, i) =>
-                    localStorage.removeItem("studio.q4.staff." + i),
-                  );
-                  setModels(studio.staff.map((s) => s[2]));
-                }}
-              >
-                직원 모델 기본값 복원
-              </button>
             </div>
           )}
         </article>

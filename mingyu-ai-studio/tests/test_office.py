@@ -260,6 +260,77 @@ class Office(unittest.TestCase):
         self.assertIn('실패', seen['report'])
 
 
+    def test_chat_documents_and_followup(self):
+        (self.project/'ideas.md').write_text('후보 하나: 연필')
+        with patch.object(crew, 'local_call', side_effect=['연필을 추천합니다.', '연필']) as model:
+            first = crew.create('이 아이디어들 중에서 1개 뽑아봐', 'shop', local=True)
+            self.run_office()
+            second = crew.create('그니까 거기서 1개 고르라니까?', 'shop', local=True, parent=first['id'])
+            self.run_office()
+            self.assertEqual(model.call_count, 2)
+            prompt = model.call_args.args[1]['지시']
+            self.assertIn('후보 하나: 연필', prompt)
+            self.assertIn('연필을 추천합니다.', prompt)
+            self.assertEqual(crew.load(second['id'])['report'], '연필')
+            for project, local in [('',True), ('shop',False)]:
+                item = crew.create('이전 대화', project, local=local, mode='chat', parent=first['id'])
+                self.assertNotIn('parent', item)
+            self.assertNotIn('parent', crew.create('새 대화', 'shop', local=True, mode='chat'))
+
+    def test_chat_readonly_and_explicit_work(self):
+        with patch.object(crew, 'codex_call', return_value='답변') as ask:
+            item = crew.create('구현 계획 정리해줘', 'shop', mode='chat')
+            self.run_office()
+            self.assertEqual(ask.call_args.kwargs['sandbox'], 'read-only')
+            self.assertTrue(item['quick'])
+        self.assertEqual(crew.create('하나 골라', 'shop', mode='work')['state'], '계획 대기')
+        self.assertEqual(crew.create('하나 골라서 파일 만들어줘', 'shop')['state'], '계획 대기')
+
+    def test_search_and_chat_to_work(self):
+        (self.project/'lib.py').write_text('# blank\n'*800+'def compute_refund(total):\n    return total//2\n')
+        (self.project/'secret.py').write_text('def compute_refund(): pass')
+        with patch.object(crew, 'local_call', return_value='compute_refund를 사용해 환불 안내를 만드세요.') as model:
+            q=crew.create('compute_refund 함수 설명해줘','shop',local=True,mode='chat')
+            self.run_office()
+            prompt=model.call_args.args[1]['지시']
+            self.assertIn('return total//2',prompt)
+            self.assertNotIn('secret.py:',prompt)
+            self.assertTrue(crew.load(q['id'])['cards'][0]['sources'][0].startswith('lib.py:'))
+        m=crew.create('그걸로 만들어봐','shop',local=True,parent=q['id'])
+        self.assertEqual(m['fromChat'],q['id'])
+        plan=self.plan(('안내 작성',['refund.md'],'gemma',[]))
+        with patch.object(crew,'local_call',side_effect=[json.dumps(plan),json.dumps(dict(content='환불')), '완료']) as model:
+            self.run_office()
+            self.assertIn('compute_refund를 사용해',model.call_args_list[0].args[1]['지시'])
+            self.assertIn('compute_refund를 사용해',model.call_args_list[1].args[1]['지시'])
+            self.assertEqual(crew.load(m['id'])['state'],'승인 대기')
+            self.assertFalse((self.project/'refund.md').exists())
+        with self.assertRaises(ValueError):
+            crew.create('작업 시작','shop',parent=q['id'],mode='work',local=False)
+        self.assertTrue(crew.create('그걸로 만들어봐','shop',local=True,parent=q['id'],mode='chat')['quick'])
+
+    def test_autonomous_delegation(self):
+        m=crew.create('기술 제약을 검토해줘', local=True, mode='work')
+        plan=self.plan(('제약 검토',[],'gemma',[]))
+        with patch.object(crew,'local_call',side_effect=[json.dumps(plan),'DELEGATE qwen 구현 제약 검토 필요','검토 결과']) as model:
+            self.run_office()
+        m=crew.load(m['id'])
+        card=m['cards'][0]
+        self.assertEqual(card['owner'],'qwen')
+        self.assertEqual(m['report'],'검토 결과')
+        self.assertIn('Gemma → Qwen',model.call_args.args[1]['지시'])
+        self.assertFalse(crew.delegate(m,card,'qwen','gemma','다시 위임'))
+        self.assertFalse(crew.delegate(m,dict(card,delegation=None),'qwen','codex','외부 위임'))
+
+    def test_superpowers_guides(self):
+        m=dict(text='버그 수정')
+        card=dict(files=['cart.py'],title='구현',goal='할인 오류 수정')
+        ids=[k['id'] for k in crew.skills_for('qwen',m,card)]
+        self.assertIn('systematic-debugging',ids)
+        self.assertIn('test-driven-development',ids)
+        self.assertEqual(len([k for k in crew.SKILLS if k['repo']=='obra/superpowers']),4)
+        self.assertLessEqual(len(ids),3)
+
     def test_quick_question_answers_without_plan_or_report(self):
         with patch.object(crew, 'codex_call', return_value='Mingyu Studio 팀 오피스입니다.') as leader:
             key = crew.create('너는 어떤 모델로 동작해?')['id']
@@ -432,7 +503,22 @@ class Quality(Office):
         m['repairs'] = crew.REPAIRS
         with patch.object(crew, 'codex_read', return_value='보고'):
             crew.finish(m)
-        self.assertEqual(m['state'], '승인 대기')
+        self.assertEqual(m['state'], '오류')
+        self.assertFalse(m['check']['ok'])
+        m['state']='승인 대기'
+        crew.save(m)
+        with self.assertRaisesRegex(ValueError,'최종 검사 실패'):
+            crew.approve(m['id'])
+        m.update(state='보고 중',repairs=1)
+        crew.finish(m)
+        self.assertEqual(m['state'],'오류')
+        self.assertIn('반복',m['error'])
+
+    def test_scope_error_targets_innermost_frame(self):
+        rows = [dict(file='tests/test_workflow.py',draft='from ledger import summarize'),dict(file='ledger.py',draft='')]
+        log = 'Traceback (most recent call last):\n  File "/work/tests/test_workflow.py", line 40, in assert_totals\nNameError: name \'summarize\' is not defined'
+        self.assertEqual(crew.repair_files(log,rows,None),['tests/test_workflow.py'])
+        self.assertEqual(crew.repair_files(log.replace('tests/test_workflow.py','ledger.py'),rows,None),['ledger.py'])
 
     def test_review_needs_real_quotes(self):
         m = crew.create('할인', 'shop')
@@ -483,6 +569,104 @@ class Quality(Office):
         rows = [dict(file='ledger/__init__.py', draft=''), dict(file='ledger/__main__.py', draft=''), dict(file='ledger/cli.py', draft=''),
                 dict(file='ledger/summary.py', draft=''), dict(file='tests/test_summary.py', draft='from ledger.summary import month\n')]
         self.assertEqual(crew.repair_files(log, rows, None), ['ledger/summary.py'])
+
+    def test_exhausted_review_retry_and_skipped_recheck(self):
+        m = self.mission([dict(title='수정', goal='수정', files=['cart.py'])])
+        m['cards'] = m['cards'][:1]
+        draft = crew.workspace(m)/'cart.py'
+        draft.write_text('def total(x):\n    return x - 5\n')
+        m['cards'][0].update(state='완료',owner='qwen')
+        m.update(repairs=crew.REPAIRS,state='보고 중')
+        review = dict(by='codex',verdict='수정 필요',issues=[
+            dict(file='cart.py',quote='return x - 5',problem='금액 오류')])
+        with patch.object(crew,'review',return_value=review):
+            crew.finish(m)
+        self.assertEqual(m['state'],'오류')
+        self.assertTrue(crew.blocked(m),m.get('check'))
+        m['state']='승인 대기'
+        crew.save(m)
+        with self.assertRaisesRegex(ValueError,'수정 필요'):
+            crew.approve(m['id'])
+        crew.restore()
+        self.assertEqual(crew.load(m['id'])['state'],'오류')
+        m = crew.retry(m['id'])
+        self.assertEqual(m['cards'][-1]['files'],['cart.py'])
+        self.assertEqual(m['cards'][0]['state'],'완료')
+        self.assertIn('x - 5',draft.read_text())
+        self.assertIn('x - 1',(self.project/'cart.py').read_text())
+        with self.assertRaises(ValueError):
+            crew.retry(m['id'])
+        with patch.object(crew,'review',return_value=dict(verdict='생략',by=None,issues=[])):
+            crew.finish(m)
+        self.assertEqual(m['state'],'오류')
+        self.assertTrue(crew.blocked(m))
+
+    def test_missing_dependencies_links_and_mocks(self):
+        from automation import quality
+        folder = self.project
+        (folder/'cart.py').write_text('import easyocr, sys\nfrom PIL import Image')
+        (folder/'requirements.txt').write_text('Pillow>=9')
+        (folder/'test_cart.py').write_text('from unittest.mock import patch')
+        (folder/'index.html').write_text('<script src="gone.js"></script>')
+        with patch.object(quality.webpreview,'browser') as browser:
+            result = quality.inspect(folder,crew.snapshot(folder),[],[],dict(kind='python',ok=True,log='ok'))
+        self.assertFalse(result['ok'])
+        self.assertIn('easyocr',result['log'])
+        self.assertNotIn('누락 후보 pillow',result['log'])
+        self.assertIn('gone.js',result['log'])
+        self.assertTrue(any('모의' in s['name'] for s in result['stages']))
+
+    def test_isolated_server_and_bad_json_contract(self):
+        from automation import checks
+        (self.project/'server.py').write_text("""
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type','application/json')
+        self.end_headers()
+        self.wfile.write(b'{}')
+if __name__ == '__main__':
+    open('probe-output','w').close()
+    HTTPServer(('127.0.0.1',0),H).serve_forever()
+""")
+        result = checks.run('shop','python',source_root=self.project,runtime=('server.py','web',dict(projects=True)))
+        self.assertFalse(result['ok'])
+        self.assertIn('/api/projects HTTP 200',result['log'])
+        self.assertFalse((self.project/'probe-output').exists())
+
+    def test_review_has_own_limit_and_stops_unchanged_files(self):
+        m = crew.create('수정', 'shop')
+        (crew.workspace(m)/'cart.py').write_text('def total(x):\n    return x - 5\n')
+        m.update(state='보고 중',repairs=2,repairCounts=dict(check=2,review=0))
+        result=dict(by='codex',verdict='수정 필요',issues=[
+            dict(file='cart.py',quote='return x - 5',problem='계산 오류')])
+        with patch.object(crew,'review',return_value=result):
+            crew.finish(m)
+            self.assertEqual(m['state'],'진행')
+            self.assertEqual(m['repairCounts'],dict(check=2,review=1))
+            self.assertIn('1/2',m['cards'][-1]['title'])
+            m['cards'][-1]['state']='완료'
+            crew.finish(m)
+        self.assertEqual(m['state'],'오류')
+        self.assertIn('바뀌지 않아',m['error'])
+        self.assertEqual(len(m['cards']),1)
+
+    def test_environment_recheck_does_not_reassign_cards(self):
+        m=crew.create('앱 수정','shop')
+        folder=crew.workspace(m)
+        (folder/'app.py').write_text("import easyocr\nif __name__ == '__main__':\n    app.run() # /api/recognize")
+        (folder/'requirements.txt').write_text('easyocr')
+        m.update(state='보고 중',cards=[dict(state='실패',files=['app.py'],title='이전 작업')])
+        with patch.object(crew.checks,'ocr_ready',return_value=False), patch('automation.quality.importlib.util.find_spec',return_value=None), patch.object(
+                crew.checks,'run',return_value=dict(ok=False,log='실패 · /api/recognize HTTP 503')):
+            crew.finish(m)
+        self.assertEqual(m['state'],'오류')
+        self.assertEqual(m['check']['environment'],['easyocr'])
+        crew.save(m)
+        resumed=crew.retry(m['id'])
+        self.assertEqual(resumed['state'],'진행')
+        self.assertEqual(resumed['cards'],m['cards'])
 
 for _name in [n for n in vars(Office) if n.startswith('test_')]:
     setattr(Quality, _name, None)  # Quality runs only its own tests

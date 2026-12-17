@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>추가 수정비 기록장 | Mingyu Studio</title>
+    <link rel="stylesheet" href="/styles.css">
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+            --text-muted: #64748b;
+            --danger: #ef4444;
+            --success: #22c55e;
+            --border: #e2e8f0;
+        }
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0; padding: 20px;
+            display: flex; justify-content: center;
+        }
+        .container {
+            width: 100%; max-width: 800px;
+        }
+        header {
+            margin-bottom: 24px;
+        }
+        h1 {
+            font-size: 1.5rem; margin: 0 0 16px 0;
+            color: var(--text);
+        }
+        .project-selector {
+            width: 100%; padding: 12px; border: 1px solid var(--border);
+            border-radius: 8px; font-size: 1rem; outline: none;
+        }
+        .dashboard {
+            display: grid; grid-template-columns: repeat(3, 1fr);
+            gap: 16px; margin-bottom: 24px;
+        }
+        .stat-card {
+            background: var(--card);
+            padding: 16px; border-radius: 12px; border: 1px solid var(--border);
+            text-align: center;
+        }
+        .stat-label { font-size: 0.875rem; color: var(--text-muted); margin-bottom: 8px; }
+        .stat-value { font-size: 1.25rem; font-weight: bold; }
+
+        .alert-box {
+            background: #fef2f2; border: 1px solid #fee2e2; color: var(--danger);
+            padding: 12px; border-radius: 8px; margin-bottom: 24px;
+            font-weight: 500; display: none; /* 기본 숨김 */
+        }
+
+        .input-section {
+            background: var(--card);
+            padding: 20px; border-radius: 12px; border: 1px solid var(--border);
+            margin-bottom: 24px;
+        }
+        .input-group {
+            display: flex; gap: 12px; margin-top: 12px;
+        }
+        .input-group input {
+            padding: 10px; border: 1px solid var(--border);
+            border-radius: 6px; outline: none;
+        }
+        .input-group input[type="text"] { flex: 3; }
+        .input-group input[type="number"] { flex: 1; }
+        .btn-submit {
+            background: var(--primary); color: white; border: none;
+            padding: 10px 20px; border-radius: 6px; cursor: pointer;
+            font-weight: 500;
+        }
+
+        .history-section {
+            background: var(--card);
+            border-radius: 12px; border: 1px solid var(--border);
+            overflow: hidden;
+        }
+        table {
+            width: 100%; border-collapse: collapse; text-align: left;
+        }
+        th {
+            background: #f1f5f9; padding: 12px; font-size: 0.875rem;
+            color: var(--text-muted); border-bottom: 1px solid var(--border);
+        }
+        td {
+            padding: 12px; border-bottom: 1px solid var(--border);
+            font-size: 0.9375rem;
+        }
+        .empty-state {
+            padding: 40px; text-align: center; color: var(--text-muted);
+        }
+        .badge {
+            padding: 2px 6px; border-radius: 4px; font-size: 0.75rem;
+            font-weight: bold;
+        }
+        .badge-free { background: #dcfce7; color: #166534; }
+        .badge-paid { background: #fee2e2; color: #991b1b; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>영상 제작사 추가 수정비 기록장</h1>
+            <select class="project-selector" id="projectSelect">
+                <option value="">프로젝트를 선택해 주세요</option>
+                <option value="1">A사 브랜드 홍보 영상</option>
+                <option value="2">B사 제품 런칭 티저</option>
+            </select>
+        </header>
+
+        <div id="mainContent" style="display: none;">
+            <div class="dashboard">
+                <div class="stat-card">
+                    <div class="stat-label">무료 잔여 횟수</div>
+                    <div class="stat-value" id="freeCount">2회</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">추가 견적액</div>
+                    <div class="stat-value" id="estAmount">0원</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">승인 완료액</div>
+                    <div class="stat-value" id="appAmount">0원</div>
+                </div>
+            </div>
+
+            <div class="alert-box" id="overLimitAlert">
+                ⚠️ 무료 수정 횟수를 초과했습니다. 추가 작업 전 고객 승인이 필요합니다.
+            </div>
+
+            <div class="input-section">
+                <div class="stat-label">수정 요청 등록</div>
+                <div class="input-group">
+                    <input type="text" id="reqContent" placeholder="수정 요청 내용을 입력하세요">
+                    <input type="number" id="reqCost" placeholder="비용(원)">
+                    <button class="btn-submit">등록</button>
+                </div>
+            </div>
+
+            <div class="history-section">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>회차</th>
+                            <th>수정 내용</th>
+                            <th>비용</th>
+                            <th>상태</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyBody">
+                        <!-- 데이터가 없을 때의 빈 화면은 JS로 처리하거나 아래 empty-state 표시 -->
+                    </tbody>
+                </table>
+                <div id="emptyState" class="empty-state">등록된 수정 이력이 없습니다.</div>
+            </div>
+        </div>
+
+        <div id="selectPrompt" class="empty-state">
+            상단에서 프로젝트를 선택하면 기록장을 확인할 수 있습니다.
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+    <script src="/approval.js"></script>
+</body>
+</html>

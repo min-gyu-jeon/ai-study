@@ -1,0 +1,30 @@
+[
+  {
+    "id": "systematic-debugging",
+    "title": "체계적 디버깅",
+    "keywords": "오류 버그 디버깅 실패 traceback bugfix",
+    "source": "https://github.com/obra/superpowers/blob/main/skills/systematic-debugging/SKILL.md",
+    "blob": "49ac00f03e8d6cd4e5bcc231baab562530e0841d"
+  },
+  {
+    "id": "test-driven-development",
+    "title": "테스트 주도 개발",
+    "keywords": "테스트 tdd pytest 회귀",
+    "source": "https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md",
+    "blob": "46838cc9e893c06259e3bdad0fc2425b36242f15"
+  },
+  {
+    "id": "verification-before-completion",
+    "title": "완료 전 검증",
+    "keywords": "완료 검증 검토 확인",
+    "source": "https://github.com/obra/superpowers/blob/main/skills/verification-before-completion/SKILL.md",
+    "blob": "7d45333cc4a49c57a80df6c1fe2fa777a207afbc"
+  },
+  {
+    "id": "writing-plans",
+    "title": "구현 계획 작성",
+    "keywords": "계획 구현 설계",
+    "source": "https://github.com/obra/superpowers/blob/main/skills/writing-plans/SKILL.md",
+    "blob": "28c09bbf30026af83b23a6f51749f6cbbe65b7df"
+  }
+]

@@ -9,14 +9,27 @@ import threading
 state=threading.local()
 guard=threading.RLock()
 handles={}
+cancelled=set()
+active_keys=set()
+
+
+def checkpoint():
+    with guard:
+        if getattr(state, 'key', None) in cancelled:
+            raise RuntimeError('사용자 취소')
 
 
 @contextlib.contextmanager
 def active(key):
     state.key=key
+    with guard:
+        active_keys.add(key)
     try:
         yield
     finally:
+        with guard:
+            cancelled.discard(key)
+            active_keys.discard(key)
         state.key=None
 
 
@@ -26,6 +39,8 @@ def interruptible(abort):
     if key:
         with guard:
             handles[key]=abort
+            if key in cancelled:
+                abort()
     try:
         yield
     finally:
@@ -36,6 +51,8 @@ def interruptible(abort):
 
 def stop(key):
     with guard:
+        if key in active_keys:
+            cancelled.add(key)
         if key in handles:
             with contextlib.suppress(OSError):
                 handles[key]()
