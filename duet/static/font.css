@@ -1,0 +1,8 @@
+/* Figtree · SIL Open Font License, OFL.txt */
+@font-face {
+  font-family: "Figtree";
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/figtree-0.woff2") format("woff2");
+}
