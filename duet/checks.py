@@ -23,6 +23,7 @@ def run_check(root: str, command: str, timeout: int = 180, *, on_start=None) -> 
                 suffix = "\n시간 초과"
             finally:
                 agents.kill_group(process)
+                process.wait()
                 if on_start:
                     on_start(None)
         # Four bytes per UTF-8 code point cover the requested character tail.

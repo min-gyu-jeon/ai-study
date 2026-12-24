@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import threading
 import time
@@ -34,7 +35,7 @@ class OrchestratorTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertFalse(orchestrator.busy())
 
-    def launch(self, override=None, command="", team=None):
+    def launch(self, override=None, command="", team=None, **kwargs):
         def mock(agent, prompt):
             role = prompt.splitlines()[0].split()[-1]
             self.calls.append((role, agent["name"], prompt))
@@ -51,8 +52,8 @@ class OrchestratorTests(unittest.TestCase):
             return json.dumps(responses[role])
 
         agents.set_mock(mock)
-        job_id = orchestrator.start(str(self.root), "파일 작성", team or self.team, command)
-        self.addCleanup(orchestrator.cancel, job_id)
+        job_id = orchestrator.start(str(self.root), "파일 작성", team or self.team, command, **kwargs)
+        self.addCleanup(lambda: orchestrator.cancel(job_id) if orchestrator.busy() else None)
         return job_id
 
     def wait_for_approval(self, job_id, round_number=0):
@@ -78,6 +79,113 @@ class OrchestratorTests(unittest.TestCase):
         job = storage.load_job(job_id)
         self.assertEqual(job["state"], state, job["error"])
         return job
+
+    def wait_for_plan(self, job_id, title):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and orchestrator.busy():
+            job = storage.load_job(job_id)
+            if job["state"] == "plan_approval" and job["steps"][0]["title"] == title:
+                return job
+            time.sleep(0.01)
+        self.fail("계획 확인 대기 상태에 도달하지 않았습니다.")
+
+    def test_plan_revision_parent_and_spans(self):
+        parent = self.launch()
+        self.finish(parent)
+        orchestrator.rollback(parent)
+
+        def override(role, prompt):
+            data = json.loads(prompt.splitlines()[-1])
+            self.assertIn("작성 완료", data["parent"])
+            if role == "plan" and data["note"]:
+                self.assertEqual(data["note"], "제목 수정")
+                self.assertEqual(data["previous_plan"]["steps"][0]["title"], "작성")
+                return {"steps": [{"id": "s2", "agent": "B", "title": "수정된 계획",
+                                   "files": ["result.txt"]}]}
+
+        job_id = self.launch(override, confirm_plan=True, parent=parent)
+        self.wait_for_plan(job_id, "작성")
+        self.assertFalse((self.root / "result.txt").exists())
+        orchestrator.revise(job_id, "제목 수정")
+        self.wait_for_plan(job_id, "수정된 계획")
+        orchestrator.approve(job_id)
+        job = self.finish(job_id)
+        self.assertEqual([span["kind"] for span in job["spans"]],
+                         ["plan", "approval", "plan", "approval", "work", "review"])
+        self.assertTrue(all(span["end"] >= span["start"] for span in job["spans"]))
+        orchestrator.delete(parent)
+        with self.assertRaises(ValueError):
+            storage.load_job(parent)
+        self.assertEqual((self.root / "result.txt").read_text(), "good")
+
+    def test_cancel_blocks_plan_decisions(self):
+        job_id = self.launch(confirm_plan=True)
+        self.wait_for_plan(job_id, "작성")
+        orchestrator.cancel(job_id)
+        with self.assertRaises(ValueError):
+            orchestrator.approve(job_id)
+        with self.assertRaises(ValueError):
+            orchestrator.revise(job_id, "다시 계획")
+        job = self.finish(job_id, "cancelled")
+        self.assertTrue(all(span["end"] is not None for span in job["spans"]))
+        self.assertFalse((self.root / "result.txt").exists())
+
+    def test_review_reports_truncated_diff(self):
+        job_id = self.launch(lambda role, _: self.work("한" * 51_000) if role == "work" else None)
+        self.finish(job_id)
+        review = next(prompt for role, _, prompt in self.calls if role == "review")
+        data = json.loads(review.splitlines()[-1])
+        self.assertTrue(data["diff_truncated"])
+        self.assertLessEqual(len(data["diff"].encode()), 150_000)
+
+    def test_patch_applies_to_git_repository(self):
+        cases = {
+            "한글 파일.txt": ("첫 줄\n끝", "첫 줄\n변경"),
+            "new.txt": (None, "new\n"),
+            "deleted.txt": ("old", None),
+            "new empty.txt": (None, ""),
+            "deleted empty.txt": ("", None),
+            "empty now.txt": ("old\n", ""),
+            "crlf.txt": ("old\r\n", "new\r\n"),
+            "unicode separator.txt": ("first\u2028last", "first\u2028changed"),
+        }
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        changes = {}
+        for path, (before, after) in cases.items():
+            if before is not None:
+                (self.root / path).write_bytes(before.encode())
+            changes[path] = {"before": before, "after": after}
+        storage.save_job({"id": "patch", "root": str(self.root), "state": "done", "changes": changes})
+        subprocess.run(["git", "apply"], input=orchestrator.patch("patch").encode(),
+                       cwd=self.root, check=True, capture_output=True)
+        for path, (_, after) in cases.items():
+            actual = self.root / path
+            if after is None:
+                self.assertFalse(actual.exists(), path)
+            else:
+                self.assertEqual(actual.read_bytes(), after.encode())
+
+    def test_rollback_can_retry_after_write_failure(self):
+        changes = {name: {"before": "old", "after": "new"} for name in ("a", "b")}
+        storage.save_job({"id": "old", "root": str(self.root), "state": "done",
+                          "changes": changes, "events": []})
+        for name in changes:
+            (self.root / name).write_text("new")
+        write = workspace.write_file
+
+        def fail(root, path, old, new):
+            if path == "a":
+                raise ValueError("쓰기 실패")
+            write(root, path, old, new)
+
+        with patch("workspace.write_file", side_effect=fail), self.assertRaisesRegex(ValueError, "쓰기 실패"):
+            orchestrator.rollback("old")
+        self.assertEqual((self.root / "b").read_text(), "new")
+        self.assertFalse(storage.load_job("old").get("rolled_back", False))
+        orchestrator.rollback("old")
+        self.assertTrue(storage.load_job("old")["rolled_back"])
+        with self.assertRaisesRegex(ValueError, "이미 되돌린"):
+            orchestrator.rollback("old")
 
     def test_happy_path_and_rollback(self):
         (self.root / "AGENTS.md").write_text("Use a consistent format.", encoding="utf-8")
@@ -196,7 +304,7 @@ class OrchestratorTests(unittest.TestCase):
 
     def test_truncated_files_are_shared_fairly_and_cannot_be_written(self):
         for path in ("result.txt", "second.txt"):
-            (self.root / path).write_text("x" * 45_000, encoding="utf-8")
+            (self.root / path).write_text("x" * 100_000, encoding="utf-8")
 
         def override(role, prompt):
             if role == "plan":
@@ -206,13 +314,13 @@ class OrchestratorTests(unittest.TestCase):
                 payload = json.JSONDecoder().raw_decode(prompt[prompt.index("\n{") + 1:])[0]
                 self.assertEqual(set(payload["truncated_files"]), {"result.txt", "second.txt"})
                 self.assertEqual([len(value) for value in payload["file_contents"].values()],
-                                 [30_000, 30_000])
+                                 [75_000, 75_000])
                 return self.work(None, "second.txt")
 
         job = self.finish(self.launch(override), "failed")
         self.assertIn("파일이 커서 전체 내용을 전달하지 못했습니다 · second.txt", job["error"])
         self.assertEqual(job["changes"], {})
-        self.assertEqual((self.root / "second.txt").read_text(), "x" * 45_000)
+        self.assertEqual((self.root / "second.txt").read_text(), "x" * 100_000)
 
     def test_interrupted_write_is_recorded_and_can_be_rolled_back(self):
         path = self.root / "result.txt"

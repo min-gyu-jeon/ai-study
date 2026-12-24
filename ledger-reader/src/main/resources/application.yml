@@ -1,0 +1,23 @@
+server:
+  address: 127.0.0.1
+  port: ${PORT:8791}
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/ledger
+    username: sa
+    password: ""
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 13MB
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      fail-on-trailing-tokens: true
+ledger:
+  ollama-url: ${OLLAMA_URL:http://127.0.0.1:11434}
+  model: ${LEDGER_MODEL:qwen4:35b-a3b-64k}

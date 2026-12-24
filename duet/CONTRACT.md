@@ -161,3 +161,103 @@ repairing(최대 2회, 실패 로그와 검토 의견 전달) → done 또는 fa
 | cancel | id | true |
 | approve | id | true |
 | rollback | id | true |
+
+## 2차 확장 (2026-12-24)
+
+이 절이 위 내용과 다르면 이 절을 따른다. 담당 파일은 그대로다. 예외: storage.py와 tests/test_storage.py는 이번에 Codex가 맡는다.
+예전 DB에 저장된 작업에는 새 필드가 없다. 읽는 쪽은 항상 `.get()`으로 다룬다.
+
+### 새 작업 필드
+
+```python
+"confirm_plan": True,     # 계획을 확인받은 뒤에만 파일을 쓴다
+"parent": "",             # 이어서 하는 작업이면 이전 작업 id
+"rolled_back": False,     # 되돌린 작업
+"gate": "",               # 확인 대기마다 새로 만드는 번호
+"spans": [{"agent": "Claude", "kind": "plan", "label": "계획", "start": 0.0, "end": None}]
+```
+
+- spans는 실제로 일한 구간이다. kind는 plan | work | repair | review | test | approval.
+  agent는 팀원 이름이고 test는 "시스템", approval은 "사용자"다. work의 label은 단계 제목이다.
+  진행 중이면 end는 None이다. 실패·취소를 포함해 작업이 끝나면 열린 구간은 모두 닫는다.
+  서버 재시작으로 중단된 작업은 storage.init이 열린 구간을 job["updated"] 값으로 닫는다.
+- 새 상태 `plan_approval`(계획 확인 대기)을 더한다. 끝 상태가 아니다.
+
+### orchestrator.py
+
+```python
+def start(root, task, team, test_command, *, confirm_plan=False, parent="") -> str
+    # parent가 있으면 같은 root의 끝난 작업이어야 한다(아니면 ValueError).
+    # 이전 요청, 단계 요약, 마지막 검토 의견, 오류, 되돌림 여부를 계획·작업·검토 프롬프트에 데이터로 넣는다(합계 20KB 이하).
+def approve(job_id, gate=None) -> None   # plan_approval과 approval 두 상태에서 모두 동작한다.
+def revise(job_id, note: str, gate=None) -> None
+    # plan_approval에서만 동작한다. 의견(빈 문자열 거부, 4000자 이하)과 이전 계획을 넣어 계획을 다시 받고 다시 확인을 기다린다.
+def rollback(job_id) -> None        # 성공하면 rolled_back=True. 이미 되돌린 작업은 ValueError("이미 되돌린 작업입니다.").
+def delete(job_id) -> None          # 실행 중이면 ValueError. 끝난 작업의 기록만 지우고 프로젝트 파일은 건드리지 않는다.
+def active() -> str                 # 실행 중인 작업 id, 없으면 ""
+def patch(job_id) -> str            # `git apply`로 적용되는 unified diff. 새 파일, 삭제, 줄 끝 개행 없음, 빈 파일을 바르게 표현한다.
+```
+
+approve와 revise는 화면이 본 job["gate"]를 함께 보낸다. 지금 기다리는 확인과 다르면 거부한다.
+오래된 화면의 계획 승인이 검증 명령 승인으로 처리되는 일을 막는다. 서버를 거치는 요청에는 gate가 필수다.
+
+confirm_plan이면 계획 직후 plan_approval에서 기다린다. 그동안 파일을 쓰지 않으며 cancel을 받는다.
+검토 프롬프트의 diff가 60KB에서 잘리면 잘렸다는 사실을 검토자에게 알리는 필드(`diff_truncated`)를 넣는다.
+
+### agents.py
+
+```python
+def status() -> list[dict]
+    # [{"provider": "claude", "installed": True, "logged_in": True, "version": "..."}, {"provider": "codex", ...}]
+    # claude --version / claude auth status, codex --version / codex login status 를 safe_env()로 병렬 실행한다(각 15초 제한).
+    # 판단할 수 없으면 logged_in은 None. 이메일, 조직 등 계정 정보는 절대 반환하지 않는다. 예외를 던지지 않는다.
+```
+
+CLI 실패 메시지에는 원인을 알 수 있게 한다. stderr뿐 아니라 stdout도 사용량 한도·로그인 만료를 판별하는 데 쓰고,
+그 밖의 실패는 마지막 의미 있는 한 줄(200자 이하, 이메일과 키 형태 문자열은 가림)을 메시지에 덧붙인다.
+
+### storage.py
+
+```python
+def acquire() -> None         # DB와 같은 폴더의 server.lock을 fcntl.flock(LOCK_EX | LOCK_NB)으로 잡고 프로세스가 끝날 때까지 유지한다.
+                              # 이미 잡혀 있으면 ValueError("다른 Duet 서버가 이미 실행 중입니다."). server.main이 init보다 먼저 부른다.
+def delete_job(job_id) -> None
+```
+
+list_jobs 요약에 `rolled_back`, `changed`(before와 after가 다른 파일 수)를 더한다.
+
+### server.py
+
+| action | 입력 | 반환 |
+|---|---|---|
+| start | 기존 + confirm_plan(bool), parent(str) | job id |
+| approve | id, gate | true |
+| revise | id, gate, note | true |
+| delete | id | true |
+| patch | id | diff 문자열 |
+| agents | - | agents.status() 결과 |
+| startup | - | 기존 + active(실행 중인 작업 id 또는 "") |
+
+### static (ES 모듈, 빌드 도구 없음)
+
+| 파일 | 역할 |
+|---|---|
+| app.js | 앱 상태, 서버 확인 주기, 버튼 동작 |
+| js/api.js | 서버 호출과 연결 오류 표시 |
+| js/dom.js | el, 부분 다시 그리기, 알림, 확인 창, 탭 |
+| js/format.js | 상태 이름, 시간·길이 표시, 참여자 색 (DOM 없음) |
+| js/diff.js | 줄 비교와 접기 묶음 (DOM 없음) |
+| js/score.js | 악보 계산(planNotes, DOM 없음)과 그리기 |
+| js/job-view.js | 작업 화면 그리기 |
+
+static 폴더에 둔 html, js, css, woff2, txt 파일은 서버를 다시 시작하면 자동으로 제공된다.
+화면 계산은 DOM 없는 함수로 두고 `node --test tests/js/*.test.mjs`로 검사한다.
+
+## 3차 확장: 새 프로젝트 만들기 (2026-12-24)
+
+- 새 작업 필드: `new_project`(bool), `design`(모든 단계와 검토에 전달하는 공통 설계), `run_command`(화면에 보여 주기만 하고 Duet은 실행하지 않음).
+- `workspace.create_project(location, name) -> str`: 폴더를 만들고 절대 경로를 반환한다. 내용이 있는 폴더는 거부한다.
+- `orchestrator.start(..., new_project=False)`: 새 프로젝트면 최대 10단계이고 계획 응답에 `design`, `test_command`, `run_command`를 더 받는다.
+  사용자가 적은 검증 명령이 우선하며, 계획이 정한 명령도 실행 전에 승인을 받는다.
+- 모든 작업 프롬프트는 이번 작업에서 바뀐 다른 파일을 `reference_files`(60KB 이하, 읽기 전용)로 받는다. 배정 파일과 검토 diff의 한도는 150KB다.
+- 서버 동작 `create`: name, location과 start의 입력(root, parent 제외) → job id. `startup`은 기본 위치 `location`을 함께 반환한다.

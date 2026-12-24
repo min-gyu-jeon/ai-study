@@ -1,0 +1,43 @@
+@font-face { font-family: Pretendard; font-weight: 400; font-display: swap; src: url(/fonts/Pretendard-Regular.woff2) format("woff2"); }
+@font-face { font-family: Pretendard; font-weight: 600; font-display: swap; src: url(/fonts/Pretendard-SemiBold.woff2) format("woff2"); }
+@font-face { font-family: Pretendard; font-weight: 700; font-display: swap; src: url(/fonts/Pretendard-Bold.woff2) format("woff2"); }
+
+/* 한국 장부 용지의 초록 괘선과, 검산할 때 쓰는 빨간 색연필 */
+:root {
+  --desk: #d9e6de;
+  --paper: #fff;
+  --ink: #15261e;
+  --quiet: #4b6257;
+  --rule: #a9cbb9;
+  --green: #1d5c43;
+  --link: #2f8a63;
+  --red: #b92b21;
+  --mark: #ffe3df;
+  color-scheme: light;
+  font: 400 1rem/1.6 Pretendard, "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+  color: var(--ink);
+  background: var(--desk);
+}
+*, ::before, ::after { box-sizing: border-box; }
+body, h1, h2, p, ul, dl, dd { margin: 0; }
+ul { padding: 0; list-style: none; }
+body { min-height: 100svh; word-break: keep-all; overflow-wrap: anywhere; }
+h1, h2 { line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid #1f6fb2; outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+label { display: grid; gap: .3rem; font-weight: 600; }
+button, input { font: inherit; color: inherit; }
+label input:not([type=file]) { width: 100%; min-height: 2.75rem; padding: .5rem .75rem; font-weight: 400; background: var(--paper); border: 1px solid #6d8a7b; border-radius: .35rem; }
+::placeholder { color: #5f756a; opacity: 1; }
+.primary, .secondary, .plain { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .45rem 1.1rem; border: 1px solid transparent; border-radius: .35rem; background: none; font-weight: 600; cursor: pointer; }
+.primary { background: var(--green); color: #fff; }
+.primary:hover { background: #17503a; }
+.secondary { background: var(--paper); border-color: #6d8a7b; }
+.secondary:hover { border-color: var(--ink); }
+.plain { padding-inline: .7rem; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: .25em; }
+.plain:hover { text-decoration-color: currentColor; }
+button:disabled { opacity: .55; cursor: progress; }
+.hint { color: var(--quiet); font-size: .9rem; }
+.error { color: var(--red); font-weight: 600; }
+.error:empty, .hint:empty { display: none; }

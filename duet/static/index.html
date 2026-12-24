@@ -3,121 +3,179 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Duet · Claude와 Codex 협업</title>
+<meta name="color-scheme" content="light dark">
+<title>Duet</title>
 <link rel="stylesheet" href="/font.css">
 <link rel="stylesheet" href="/style.css">
-<script src="/app.js" defer></script>
+<script type="module" src="/app.js"></script>
 </head>
 <body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
 <header class="top">
   <div class="brand">Duet</div>
   <form id="rootForm" class="root">
     <label class="sr" for="root">프로젝트 폴더</label>
-    <input id="root" placeholder="프로젝트 폴더 절대 경로 (예: /home/me/myapp)" autocomplete="off" spellcheck="false">
+    <input id="root" placeholder="프로젝트 폴더의 절대 경로" autocomplete="off" spellcheck="false">
     <button>열기</button>
   </form>
-  <button type="button" id="newBtn" class="ts-button new">새 작업</button>
-  <div id="conn" class="conn">연결 확인 중</div>
+  <button type="button" id="runningBtn" class="running" hidden></button>
+  <button type="button" id="newBtn" class="onDark">새 작업</button>
 </header>
+<div id="offline" class="offline" role="alert" hidden></div>
 
-<div id="alert" class="alert" role="alert" hidden></div>
-
-<main class="layout">
+<div class="layout">
   <nav class="side" aria-label="작업과 파일">
-    <section>
-      <h2>작업 기록</h2>
-      <ul id="jobs" class="list"></ul>
-      <p id="jobsEmpty" class="muted">아직 작업이 없습니다.</p>
-    </section>
-    <details class="filesBox">
+    <h2>작업 기록</h2>
+    <ul id="jobs" class="list"></ul>
+    <p id="jobsEmpty" class="muted">프로젝트를 열면 지난 작업이 여기에 보입니다.</p>
+    <details class="files">
       <summary>프로젝트 파일 <span id="fileCount" class="muted"></span></summary>
-      <input id="filter" placeholder="파일 검색" autocomplete="off" aria-label="파일 검색">
+      <input id="filter" type="search" placeholder="파일 이름으로 찾기" autocomplete="off" aria-label="파일 이름으로 찾기">
       <ul id="files" class="list"></ul>
+      <p id="filesMore" class="muted" hidden></p>
     </details>
   </nav>
 
-  <section class="work">
+  <main id="main" tabindex="-1">
     <form id="taskForm" class="compose">
-      <div class="composeHead">
-        <h1>무엇을 맡길까요?</h1>
-        <button type="button" id="composeClose" class="quiet" hidden>닫기</button>
+      <h1 id="composeTitle"></h1>
+      <fieldset id="modes" class="modes">
+        <legend class="sr">작업 종류</legend>
+        <label><input type="radio" name="mode" value="new" checked> 새 프로젝트 만들기</label>
+        <label><input type="radio" name="mode" value="edit"> 기존 프로젝트 고치기</label>
+      </fieldset>
+      <div id="newFields" class="newFields">
+        <div class="field"><label for="projectName">프로젝트 이름</label>
+          <input id="projectName" maxlength="80" placeholder="예: todo-app" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><label for="location">만들 위치</label>
+          <input id="location" autocomplete="off" spellcheck="false"></div>
       </div>
-      <label for="task" class="sr">작업 내용</label>
-      <textarea id="task" rows="5" placeholder="예: calc.py에 나눗셈 함수를 추가하고 test_calc.py로 테스트해 줘."></textarea>
-      <label class="field">검증 명령
-        <input id="testCommand" placeholder="비우면 검증을 건너뜁니다 · 예: python3 -m unittest -v" autocomplete="off" spellcheck="false">
-      </label>
+      <p id="parentNote" class="parent" hidden><span id="parentText"></span> <button type="button" id="parentClear">연결 끊기</button></p>
+      <label for="task" id="taskLabel" class="taskLabel"></label>
+      <textarea id="task" rows="6" maxlength="20000"></textarea>
+
+      <div class="field">
+        <label for="testCommand">검증 명령</label>
+        <input id="testCommand" class="mono" autocomplete="off" spellcheck="false">
+        <button type="button" id="suggest" class="suggest" hidden></button>
+      </div>
+
       <fieldset class="team">
         <legend>참여 에이전트</legend>
-        <label class="agent claude"><input type="checkbox" id="useClaude" checked> Claude
-          <input id="claudeModel" placeholder="기본 모델" autocomplete="off" aria-label="Claude 모델"></label>
-        <label class="agent codex"><input type="checkbox" id="useCodex" checked> Codex
-          <input id="codexModel" placeholder="기본 모델" autocomplete="off" aria-label="Codex 모델"></label>
+        <div class="member claude">
+          <label><input type="checkbox" id="useClaude" checked> Claude</label>
+          <input id="claudeModel" placeholder="기본 모델" autocomplete="off" aria-label="Claude 모델">
+          <span id="claudeStatus" class="muted">상태 확인 중</span>
+        </div>
+        <div class="member codex">
+          <label><input type="checkbox" id="useCodex" checked> Codex</label>
+          <input id="codexModel" placeholder="기본 모델" autocomplete="off" aria-label="Codex 모델">
+          <span id="codexStatus" class="muted">상태 확인 중</span>
+        </div>
         <label class="lead">계획 담당
           <select id="lead"><option value="claude">Claude</option><option value="codex">Codex</option></select></label>
       </fieldset>
-      <div class="composeFoot">
-        <p class="note">변경은 바로 저장됩니다. 검증 명령은 실행할 때마다 승인을 받습니다.</p>
-        <button id="startBtn" class="ts-button">협업 시작</button>
+
+      <label class="check"><input type="checkbox" id="confirmPlan" checked>
+        <span>계획을 먼저 확인하기<small>켜 두면 내가 계획을 승인하기 전에는 파일을 바꾸지 않습니다.</small></span></label>
+
+      <div class="actions">
+        <button id="startBtn" class="primary">협업 시작</button>
+        <button type="button" id="composeClose" hidden>작업으로 돌아가기</button>
+        <span class="muted">Ctrl+Enter로도 시작합니다.</span>
       </div>
     </form>
 
-    <article id="jobPanel" class="job" hidden>
+    <article id="jobPanel" hidden>
       <header class="jobHead">
         <h1 id="jobTask"></h1>
-        <p id="jobMeta" class="muted"></p>
+        <button type="button" id="taskMore" class="link" aria-expanded="false" hidden>전체 보기</button>
+        <p class="jobMeta"><strong id="jobState"></strong> <span id="jobMeta" class="muted"></span></p>
+        <div class="actions">
+          <button id="cancelBtn" type="button">중단</button>
+          <button id="followBtn" type="button">이어서 맡기기</button>
+          <button id="retryBtn" type="button">다시 시도</button>
+          <button id="patchBtn" type="button">패치 내려받기</button>
+          <button id="rollbackBtn" type="button">변경 되돌리기</button>
+          <button id="deleteBtn" type="button" class="danger">기록 삭제</button>
+        </div>
       </header>
-      <ol id="pipeline" class="pipeline" aria-label="진행 단계"></ol>
 
-      <nav class="tabs" id="tabs" aria-label="작업 상세">
-        <button type="button" data-tab="events" class="on">진행 기록</button>
-        <button type="button" data-tab="steps">단계</button>
-        <button type="button" data-tab="changes">변경 파일</button>
-        <button type="button" data-tab="checks">검증</button>
-        <button type="button" data-tab="reviews">검토</button>
-      </nav>
-      <div class="tab" id="tab-events"><ul id="events" class="events"></ul></div>
-      <div class="tab" id="tab-steps" hidden><ol id="steps" class="steps"></ol></div>
-      <div class="tab" id="tab-changes" hidden><div id="changes"></div></div>
-      <div class="tab" id="tab-checks" hidden><div id="checks"></div></div>
-      <div class="tab" id="tab-reviews" hidden><div id="reviews"></div></div>
+      <p id="jobError" class="error" hidden></p>
+
+      <section id="ready" class="ready" aria-labelledby="readyTitle" hidden>
+        <h2 id="readyTitle">프로젝트가 완성됐습니다</h2>
+        <p>터미널에서 이 명령으로 실행하세요.</p>
+        <code id="readyCommand"></code>
+        <div class="actions"><button type="button" id="copyRun">명령 복사</button></div>
+      </section>
+
+      <section id="planTurn" class="turn" aria-labelledby="planTurnTitle" hidden>
+        <h2 id="planTurnTitle">이 계획으로 시작할까요?</h2>
+        <p>아직 바뀐 파일은 없습니다.</p>
+        <ol id="planSteps" class="planSteps"></ol>
+        <details id="planDesign" class="design"><summary>두 에이전트가 함께 따를 설계</summary><p></p></details>
+        <p id="planCommand"></p>
+        <label for="planNote">바꾸고 싶은 점</label>
+        <textarea id="planNote" rows="2" maxlength="4000" placeholder="예: 테스트는 Codex가 쓰고, README는 건드리지 마."></textarea>
+        <div class="actions">
+          <button type="button" id="planApprove" class="primary">이 계획으로 시작</button>
+          <button type="button" id="planRevise">계획 다시 받기</button>
+        </div>
+      </section>
+
+      <section id="testTurn" class="turn" aria-labelledby="testTurnTitle" hidden>
+        <h2 id="testTurnTitle">검증 명령을 실행할까요?</h2>
+        <p id="approvalInfo"></p>
+        <ul id="approvalFiles" class="approvalFiles"></ul>
+        <p id="approvalRisky" class="riskNote" hidden></p>
+        <p>승인하면 이 명령이 내 사용자 권한으로 실행됩니다.</p>
+        <code id="approvalCommand"></code>
+        <div class="actions">
+          <button type="button" id="approveBtn" class="primary">승인하고 실행</button>
+          <button type="button" id="toChanges">변경 내용 보기</button>
+        </div>
+      </section>
+
+      <section id="scoreBox" class="scoreBox" aria-label="누가 언제 일했는지" hidden>
+        <div class="scoreScroll" id="scoreScroll" tabindex="0"><ol id="score" class="score"></ol></div>
+      </section>
+
+      <div class="tabs" id="tabs" role="tablist" aria-label="작업 상세">
+        <button type="button" role="tab" id="t-changes" data-tab="changes" aria-controls="tab-changes">변경 파일</button>
+        <button type="button" role="tab" id="t-steps" data-tab="steps" aria-controls="tab-steps">계획</button>
+        <button type="button" role="tab" id="t-checks" data-tab="checks" aria-controls="tab-checks">검증</button>
+        <button type="button" role="tab" id="t-reviews" data-tab="reviews" aria-controls="tab-reviews">검토</button>
+        <button type="button" role="tab" id="t-events" data-tab="events" aria-controls="tab-events">진행 기록</button>
+      </div>
+      <div class="tab" role="tabpanel" id="tab-changes" aria-labelledby="t-changes">
+        <p id="changesEmpty" class="muted">아직 바뀐 파일이 없습니다.</p>
+        <div id="changesBox" class="changes" hidden>
+          <ul id="changeList" class="changeList"></ul>
+          <div id="diffBox" class="diffBox"></div>
+        </div>
+      </div>
+      <div class="tab" role="tabpanel" id="tab-steps" aria-labelledby="t-steps" hidden><ol id="steps" class="steps"></ol></div>
+      <div class="tab" role="tabpanel" id="tab-checks" aria-labelledby="t-checks" hidden></div>
+      <div class="tab" role="tabpanel" id="tab-reviews" aria-labelledby="t-reviews" hidden></div>
+      <div class="tab" role="tabpanel" id="tab-events" aria-labelledby="t-events" hidden><ul id="events" class="events"></ul></div>
     </article>
-  </section>
+  </main>
+</div>
 
-  <aside id="inspector" class="inspector" aria-label="선택한 작업" hidden>
-    <p class="state"><span id="jobState"></span></p>
+<div id="toast" class="toast" role="status" hidden></div>
+<p id="live" class="sr" aria-live="polite"></p>
 
-    <div id="approvalBox" class="approval" hidden>
-      <h2>검증 전에 확인해 주세요</h2>
-      <p class="muted" id="approvalInfo"></p>
-      <ul id="approvalFiles"></ul>
-      <p class="risky" id="approvalRisky" hidden></p>
-      <p class="muted">승인하면 아래 명령이 내 권한으로 실행됩니다.</p>
-      <code id="approvalCommand"></code>
-      <button type="button" id="toChanges" class="wide">변경 내용 보기</button>
-      <button id="approveBtn" type="button" class="ts-button wide">승인하고 검증 실행</button>
-    </div>
-
-    <p id="jobError" class="error" hidden></p>
-
-    <dl class="facts">
-      <dt>참여</dt><dd id="factTeam"></dd>
-      <dt>검증 명령</dt><dd id="factTest"></dd>
-      <dt>변경 파일</dt><dd id="factChanged"></dd>
-      <dt>수리</dt><dd id="factRepairs"></dd>
-      <dt>시작</dt><dd id="factStarted"></dd>
-    </dl>
-
-    <div class="jobActions">
-      <button id="cancelBtn" type="button">중단</button>
-      <button id="rollbackBtn" type="button">변경 되돌리기</button>
-    </div>
-  </aside>
-</main>
-
-<dialog id="viewer">
+<dialog id="viewer" aria-labelledby="viewerName">
   <div class="viewerHead"><strong id="viewerName"></strong><button type="button" id="viewerClose">닫기</button></div>
-  <pre id="viewerBody"></pre>
+  <pre id="viewerBody" tabindex="0"></pre>
+</dialog>
+<dialog id="ask" aria-labelledby="askTitle">
+  <form method="dialog" class="askBody">
+    <h2 id="askTitle"></h2>
+    <p id="askText"></p>
+    <div class="actions"><button value="yes" id="askYes" class="primary"></button><button value="no" autofocus>취소</button></div>
+  </form>
 </dialog>
 </body>
 </html>

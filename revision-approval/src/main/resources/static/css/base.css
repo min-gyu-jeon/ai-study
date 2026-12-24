@@ -1,0 +1,80 @@
+@font-face { font-family: Pretendard; font-weight: 400; font-display: swap; src: url(/fonts/Pretendard-Regular.woff2) format("woff2"); }
+@font-face { font-family: Pretendard; font-weight: 600; font-display: swap; src: url(/fonts/Pretendard-SemiBold.woff2) format("woff2"); }
+@font-face { font-family: Pretendard; font-weight: 700; font-display: swap; src: url(/fonts/Pretendard-Bold.woff2) format("woff2"); }
+
+:root {
+  --ground: #e8edef;
+  --surface: #fff;
+  --ink: #17262e;
+  --quiet: #50636d;
+  --line: #c7d1d6;
+  --free: #9fd3ca;
+  --free-ink: #0c4a43;
+  --paid: #f5b52e;
+  --paid-ink: #3b2800;
+  --bad: #a83226;
+  color-scheme: light;
+  font: 400 1rem/1.6 Pretendard, "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+  color: var(--ink);
+  background: var(--ground);
+}
+*, ::before, ::after { box-sizing: border-box; }
+body, h1, h2, p, ol, ul, dl, dd, blockquote { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+body { min-height: 100svh; word-break: keep-all; overflow-wrap: anywhere; }
+h1, h2 { line-height: 1.3; letter-spacing: -.02em; text-wrap: balance; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid #1f6fb2; outline-offset: 2px; }
+h1:focus, h2:focus { outline: none; }
+
+label { display: grid; gap: .35rem; font-weight: 600; }
+input, textarea, button { font: inherit; color: inherit; }
+input:not([type=checkbox]), textarea {
+  width: 100%; min-height: 2.9rem; padding: .6rem .8rem; font-weight: 400;
+  background: var(--surface); border: 1px solid #7d8f98; border-radius: .4rem;
+}
+textarea { resize: vertical; }
+::placeholder { color: #66777f; opacity: 1; }
+.check { display: flex; align-items: center; gap: .55rem; font-weight: 400; min-height: 2.75rem; cursor: pointer; }
+.check input { width: 1.2rem; height: 1.2rem; flex: none; accent-color: var(--ink); }
+
+.primary, .secondary, .plain, .danger {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem 1.1rem;
+  border: 1px solid transparent; border-radius: .4rem; background: none; font-weight: 600; text-decoration: none; color: var(--ink); cursor: pointer;
+}
+.primary { background: var(--ink); color: #fff; }
+.secondary { background: var(--surface); border-color: #7d8f98; }
+.danger { background: var(--bad); color: #fff; }
+.plain { padding-inline: .7rem; text-decoration: underline; text-underline-offset: .25em; text-decoration-color: var(--line); }
+.primary:hover { background: #2b4250; }
+.secondary:hover { border-color: var(--ink); }
+.plain:hover { text-decoration-color: currentColor; }
+button:disabled { opacity: .55; cursor: progress; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.hint { color: var(--quiet); font-size: .9rem; }
+.error { color: var(--bad); font-weight: 600; }
+.error:empty { display: none; }
+.loading { color: var(--quiet); }
+
+/* 수정 횟수 띠: 편집 타임라인의 클립 */
+.strip { display: flex; flex-wrap: wrap; gap: 1rem 0; }
+.span { flex: 1 1 9.5rem; display: grid; align-content: start; gap: .4rem; min-width: 0; }
+.span > p { font-size: .9rem; font-weight: 600; color: var(--free-ink); }
+.track { display: flex; flex-wrap: wrap; gap: 3px; }
+.clip { flex: 1 1 4.4rem; max-width: 9rem; display: grid; place-items: center; height: 3rem; padding: 0 .6rem; border-radius: .3rem; font-size: .9rem; font-weight: 600; }
+.clip.free { background: var(--free); color: var(--free-ink); }
+.clip.empty { border: 1.5px dashed #6b9a93; color: var(--free-ink); font-weight: 400; }
+.clip.paid { border: 2px solid #b67d00; background: #fdf1d3; color: var(--paid-ink); }
+.clip.paid.approved { background: var(--paid); }
+.span.extra > p { color: #6d4a00; }
+.strip .span + .extra { margin-left: .75rem; padding-left: .75rem; border-left: 2px solid var(--ink); }
+.clip.current { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+@media (min-width: 50rem) {
+  .strip { flex-wrap: nowrap; }
+  .span { flex: 0 1 auto; }
+  .clip { flex: 0 0 auto; min-width: 6.5rem; }
+}
+@media (max-width: 24rem) {
+  .strip .span + .extra { flex-basis: 100%; margin-left: 0; padding: .75rem 0 0; border-left: 0; border-top: 2px solid var(--ink); }
+}
+@media print { :root { background: #fff; } }

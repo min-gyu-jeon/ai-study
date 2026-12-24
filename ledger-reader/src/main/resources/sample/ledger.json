@@ -1,0 +1,129 @@
+{
+  "title": "예시 장부 (일부러 두 칸을 틀리게 넣음)",
+  "year": 2026,
+  "openingBalance": "",
+  "rows": [
+    {
+      "date": "12/1",
+      "item": "전월 이월",
+      "income": "",
+      "expense": "",
+      "balance": "1,284,000",
+      "memo": "",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "12/2",
+      "item": "밀가루 20kg",
+      "income": "",
+      "expense": "38,600",
+      "balance": "1,245,400",
+      "memo": "대성상회",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "",
+      "item": "버터",
+      "income": "",
+      "expense": "72,300",
+      "balance": "1,173,100",
+      "memo": "",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "12/3",
+      "item": "매장 매출",
+      "income": "416,500",
+      "expense": "",
+      "balance": "1,539,600",
+      "memo": "카드 포함",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "12/4",
+      "item": "월세",
+      "income": "",
+      "expense": "850,000",
+      "balance": "739,600",
+      "memo": "",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "",
+      "item": "쇼케이스 수리",
+      "income": "",
+      "expense": "165,000",
+      "balance": "574,600",
+      "memo": "영수증 O",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "12/5",
+      "item": "매장 매출",
+      "income": "387,200",
+      "expense": "",
+      "balance": "961,800",
+      "memo": "",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "12/6",
+      "item": "단체 주문",
+      "income": "540,000",
+      "expense": "",
+      "balance": "1,501,800",
+      "memo": "어린이집",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "12/7",
+      "item": "우유, 달걀",
+      "income": "",
+      "expense": "97,450",
+      "balance": "1,410,350",
+      "memo": "",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "12/8",
+      "item": "아르바이트비",
+      "income": "",
+      "expense": "320,000",
+      "balance": "1,090,350",
+      "memo": "김",
+      "doubts": [
+        "memo"
+      ],
+      "checked": false
+    },
+    {
+      "date": "12/9",
+      "item": "매장 매출",
+      "income": "298,700",
+      "expense": "",
+      "balance": "1,389,050",
+      "memo": "",
+      "doubts": [],
+      "checked": false
+    },
+    {
+      "date": "12/10",
+      "item": "포장 상자",
+      "income": "",
+      "expense": "57,800",
+      "balance": "1,331,250",
+      "memo": "",
+      "doubts": [],
+      "checked": false
+    }
+  ]
+}

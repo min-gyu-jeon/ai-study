@@ -1,0 +1,38 @@
+body { padding: 1.25rem; }
+nav, main { width: min(100%, 52rem); margin-inline: auto; }
+nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: 1.25rem; }
+nav a { color: inherit; }
+main { background: var(--surface); padding: clamp(1.25rem, 5vw, 3.5rem); display: grid; gap: 2rem; }
+h1 { font-size: 1.9rem; }
+.facts { display: grid; gap: .4rem; }
+.facts div { display: grid; grid-template-columns: 6rem 1fr; }
+dt { color: var(--quiet); }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .95rem; }
+caption { text-align: left; font-weight: 700; padding-bottom: .5rem; }
+th, td { text-align: left; vertical-align: top; padding: .55rem .75rem .55rem 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--quiet); white-space: nowrap; }
+td:nth-child(-n+2) { white-space: nowrap; }
+.what { white-space: pre-line; }
+th:nth-child(1) { width: 4.5rem; }
+th:nth-child(2) { width: 9.5rem; }
+th:nth-child(4) { width: 11rem; }
+th:nth-child(5) { width: 7rem; }
+th:last-child, .cost { text-align: right; padding-right: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sum { justify-self: end; width: min(100%, 20rem); display: grid; gap: .3rem; font-variant-numeric: tabular-nums; }
+.sum div { display: flex; justify-content: space-between; }
+.sum div:last-child { font-size: 1.35rem; font-weight: 700; border-top: 2px solid var(--ink); padding-top: .5rem; }
+.sum div:last-child dt { color: inherit; }
+@media (max-width: 36rem) {
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table, tbody, tr, td, caption { display: block; }
+  tr { display: grid; grid-template-columns: auto 1fr auto; gap: .1rem .75rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  td { border: 0; padding: 0; }
+  .what { grid-row: 2; grid-column: 1 / -1; }
+  td:nth-child(4) { grid-row: 3; grid-column: 1 / -1; color: var(--quiet); }
+}
+@media print {
+  @page { margin: 18mm; }
+  body, main { padding: 0; }
+  nav { display: none; }
+  tr { break-inside: avoid; }
+}

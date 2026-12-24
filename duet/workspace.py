@@ -25,6 +25,30 @@ def check_root(root):
     _require(isinstance(root, str) and root.strip(), "프로젝트 폴더를 지정하세요.")
     path = Path(root).expanduser().resolve()
     _require(path.is_dir(), "프로젝트 폴더를 찾을 수 없습니다 · " + str(path))
+    return _check_location(path)
+
+
+def create_project(location, name):
+    """location 아래에 새 프로젝트 폴더를 만들고 절대 경로를 반환한다. 파일이 없는 기존 폴더는 그대로 쓴다."""
+    _require(isinstance(name, str) and name.strip(), "프로젝트 이름을 적으세요.")
+    name = name.strip()
+    _require(len(name) <= 80 and re.fullmatch(r"[\w][\w .-]*", name) and not name.endswith("."),
+             "프로젝트 이름에는 글자, 숫자, 공백, -, _, . 만 쓸 수 있습니다.")
+    _require(isinstance(location, str) and location.strip(), "프로젝트를 만들 위치를 적으세요.")
+    parent = Path(location.strip()).expanduser().resolve()
+    _require(parent.is_dir(), "만들 위치를 찾을 수 없습니다 · " + str(parent))
+    path = (parent / name).resolve()
+    root = _check_location(path)
+    _require(not path.exists() or path.is_dir() and not any(path.iterdir()),
+             "이미 내용이 있는 폴더입니다. 다른 이름을 쓰거나 기존 프로젝트로 여세요 · " + root)
+    try:
+        path.mkdir(exist_ok=True)
+    except OSError as exc:
+        raise ValueError(f"폴더를 만들 수 없습니다 · {root} ({exc.strerror})") from None
+    return root
+
+
+def _check_location(path):
     home = Path.home().resolve()
     _require(not home.is_relative_to(path), "홈 폴더나 그 상위 폴더 대신 프로젝트 하위 폴더를 지정하세요.")
     _require(not any(part.startswith(".") for part in path.parts), "숨김 폴더 안은 프로젝트로 열 수 없습니다.")

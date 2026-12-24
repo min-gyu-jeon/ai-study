@@ -1,0 +1,5 @@
+body { display: grid; align-items: center; padding: 1.5rem; }
+main { width: min(100%, 25rem); margin-inline: auto; display: grid; gap: 1rem; }
+h1 { font-size: clamp(1.9rem, 7vw, 2.4rem); }
+main > p { color: var(--quiet); }
+form { display: grid; gap: 1rem; margin-top: 1rem; }
