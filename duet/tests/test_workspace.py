@@ -94,5 +94,25 @@ class WorkspaceTest(unittest.TestCase):
         self.assertFalse((self.root / "c.py").exists())
 
 
+class CreateProjectTest(unittest.TestCase):
+    def test_create_project(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = workspace.create_project(temp, " 할 일 app ")
+            self.assertEqual(Path(root), Path(temp).resolve() / "할 일 app")
+            self.assertEqual(workspace.create_project(temp, "할 일 app"), root)  # 빈 폴더는 다시 쓸 수 있다.
+            (Path(root) / ".env").write_text("x")
+            with self.assertRaisesRegex(ValueError, "이미 내용이 있는"):
+                workspace.create_project(temp, "할 일 app")
+            for name in ("", "../x", "a/b", ".hidden", "-x", "a\0", "x.", None):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    workspace.create_project(temp, name)
+            with self.assertRaisesRegex(ValueError, "위치를 찾을 수 없"):
+                workspace.create_project(temp + "/none", "a")
+        with self.assertRaisesRegex(ValueError, "시스템 폴더"):
+            workspace.create_project("/etc", "duet-test")
+        with self.assertRaisesRegex(ValueError, "Duet 설치 폴더"):
+            workspace.create_project(str(workspace.BASE), "app")
+
+
 if __name__ == "__main__":
     unittest.main()

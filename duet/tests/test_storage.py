@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -44,16 +46,31 @@ class StorageTest(unittest.TestCase):
         listed = storage.list_jobs("/p")
         self.assertEqual(len(listed), 30)
         self.assertEqual(listed[0]["id"], "j34")
-        self.assertEqual(set(listed[0]), {"id", "task", "state", "created", "updated"})
+        self.assertEqual(set(listed[0]), {"id", "task", "state", "created", "updated", "rolled_back", "changed"})
+        self.assertFalse(listed[0]["rolled_back"])
+        self.assertEqual(listed[0]["changed"], 0)
         self.assertEqual([j["id"] for j in storage.list_jobs("/q")], ["other"])
 
     def test_init_marks_interrupted_jobs_failed(self):
-        storage.save_job(job("run", state="working"))
+        active = job("run", state="plan_approval")
+        active["spans"] = [{"start": 1, "end": None}, {"start": 0, "end": 1}]
+        storage.save_job(active)
         storage.save_job(job("ok", state="done"))
         storage.init()
         self.assertEqual(storage.load_job("run")["state"], "failed")
         self.assertIn("재시작", storage.load_job("run")["error"])
         self.assertEqual(storage.load_job("ok")["state"], "done")
+        self.assertEqual([span["end"] for span in storage.load_job("run")["spans"]],
+                         [active["updated"], 1])
+
+    def test_lock_is_exclusive_across_processes(self):
+        storage.acquire()
+        command = [sys.executable, "-c",
+                   "import storage, sys; storage.DB_PATH = sys.argv[1]; storage.acquire()",
+                   str(storage.DB_PATH)]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=3)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("다른 Duet 서버가 이미 실행 중입니다.", result.stderr)
 
     def test_concurrent_writes(self):
         errors = []

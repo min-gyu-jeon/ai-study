@@ -1,345 +1,449 @@
-'use strict'
-const $ = id => document.getElementById(id)
-if (location.hash.length > 1) {
-  sessionStorage.duetToken = location.hash.slice(1)
-  history.replaceState(null, '', '/')
-}
+// 앱 상태, 서버 확인 주기, 버튼 동작을 맡는다. 그리기는 js/ 모듈에 있다.
+import {api} from './js/api.js'
+import {$, ask, busyWhile, createPainter, el, toast} from './js/dom.js'
+import {FINAL, MY_TURN, STATES, dateTime, short} from './js/format.js'
+import {renderJob, resetView, runCommand, showFile} from './js/job-view.js'
 
-const STATES = {planning: '계획', working: '구현', approval: '승인 대기', testing: '검증', reviewing: '검토', repairing: '수리',
-  done: '완료', failed: '실패', cancelled: '중단'}
-const FLOW = ['planning', 'working', 'testing', 'reviewing', 'done']
-const FINAL = ['done', 'failed', 'cancelled']
+const jobsPainter = createPainter()
 let root = ''
 let files = []
-let jobId = localStorage.duetJob || ''
+let jobId = ''
+let job = null
+let composing = true
+let parentId = ''
+let running = null        // 진행 중인 작업 {id, state}. 다른 화면을 보고 있어도 추적한다.
+let view = 0              // 화면을 옮길 때마다 늘어난다. 늦은 응답이 옮긴 뒤의 화면을 바꾸지 않게 한다.
 let timer = 0
-let lastState = ''
-let composing = !jobId
+let rootTicket = 0        // 프로젝트를 연달아 열면 마지막 요청만 반영한다.
+let ticket = 0            // 늦게 도착한 응답이 다른 작업 화면을 덮지 않게 한다.
 
-function setComposing(on) {
-  composing = on
-  $('taskForm').hidden = !on
-  $('jobPanel').hidden = on || !jobId
-  $('inspector').hidden = on || !jobId
-  $('composeClose').hidden = !jobId
-  $('newBtn').hidden = on
-  if (on) $('task').focus()
-}
+$('toast').onclick = () => toast('')
+// 버튼 동작에서 난 오류는 여기서 한 번에 알린다.
+window.addEventListener('unhandledrejection', e => {
+  e.preventDefault()
+  toast((e.reason && e.reason.message) || '처리하지 못했습니다.', true)
+})
 
-function el(tag, cls, text) {
-  const node = document.createElement(tag)
-  if (cls) node.className = cls
-  if (text !== undefined) node.textContent = text
-  return node
-}
+/* 프로젝트 */
 
-function notice(message) {
-  $('alert').textContent = message || ''
-  $('alert').hidden = !message
-}
-$('alert').onclick = () => notice('')
-window.addEventListener('unhandledrejection', e => notice(e.reason && e.reason.message))
-
-async function api(action, params = {}) {
-  let response
-  try {
-    response = await fetch('/api', {method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-Duet': sessionStorage.duetToken || ''},
-      body: JSON.stringify({action, ...params})})
-  } catch {
-    setConn(false, '서버에 연결할 수 없습니다')
-    throw Error('Duet 서버가 꺼져 있습니다. 터미널에서 python3 server.py 를 실행하세요.')
-  }
-  if (response.status === 403) {
-    setConn(false, '세션 키 없음')
-    throw Error('터미널에 출력된 주소를 # 뒤까지 전부 복사해서 여세요.')
-  }
-  const result = await response.json()
-  setConn(true)
-  if (result.error) throw Error(result.error)
-  return result.value
-}
-
-function setConn(ok, text) {
-  $('conn').textContent = ok ? '● 로컬 연결' : '● ' + text
-  $('conn').classList.toggle('bad', !ok)
-}
-
-function when(ts) {
-  return ts ? new Date(ts * 1000).toLocaleString('ko-KR', {hour12: false}) : ''
-}
-
-async function openRoot(path) {
-  const value = (path || '').trim()
-  if (!value) return
-  const list = await api('files', {root: value})
-  root = value
+// switching: 사용자가 다른 프로젝트를 열었을 때. 보던 작업을 닫고 새 작업 화면으로 간다.
+async function loadRoot(path, switching = false) {
+  const mine = ++rootTicket
+  const list = await api('files', {root: path})
+  if (mine !== rootTicket) return
+  const changed = path !== root
+  root = path
   files = list
-  localStorage.duetRoot = root
-  $('root').value = root
+  localStorage.duetRoot = path
+  $('root').value = path
   renderFiles()
+  suggestCommand()
+  if (switching && changed) { leaveJob(); compose({mode: 'edit'}) }
   await loadJobs()
+}
+
+async function reloadFiles() {
+  const mine = rootTicket
+  const list = await api('files', {root})
+  if (mine !== rootTicket) return
+  files = list
+  renderFiles()
+}
+
+$('rootForm').onsubmit = async e => {
+  e.preventDefault()
+  const path = $('root').value.trim()
+  if (!path) return toast('프로젝트 폴더의 절대 경로를 입력하세요.', true)
+  await loadRoot(path, true)
 }
 
 function renderFiles() {
   const query = $('filter').value.trim().toLowerCase()
   const shown = files.filter(name => name.toLowerCase().includes(query))
   $('fileCount').textContent = files.length ? `${files.length}개` : ''
-  $('files').replaceChildren(...shown.slice(0, 400).map(name => {
-    const item = el('li', 'file', name)
-    item.title = name
-    item.onclick = () => viewFile(name)
+  $('files').replaceChildren(...shown.slice(0, 300).map(name => {
+    const item = el('li')
+    const open = el('button', 'file', name)
+    open.type = 'button'
+    open.title = name
+    open.onclick = () => viewFile(name)
+    item.append(open)
     return item
   }))
+  $('filesMore').hidden = shown.length <= 300 && shown.length > 0
+  $('filesMore').textContent = shown.length ? `${shown.length - 300}개가 더 있습니다. 이름으로 찾아보세요.` :
+    root ? '맞는 파일이 없습니다.' : '프로젝트를 먼저 여세요.'
 }
+$('filter').oninput = renderFiles
 
 async function viewFile(name) {
   const text = await api('read', {root, path: name})
   $('viewerName').textContent = name
-  $('viewerBody').textContent = text ?? '(파일 없음)'
+  $('viewerBody').textContent = text ?? '파일이 없습니다. 다른 곳에서 지웠을 수 있습니다.'
   $('viewer').showModal()
 }
 $('viewerClose').onclick = () => $('viewer').close()
 
+function suggestCommand() {
+  const python = files.some(name => /(^|\/)test_[^/]*\.py$/.test(name))
+  const nested = files.some(name => /^tests\/test_[^/]*\.py$/.test(name)) && files.includes('tests/__init__.py')
+  const command = python ? (nested ? 'python3 -m unittest discover -s tests -t . -v' : 'python3 -m unittest -v') :
+    files.includes('package.json') ? 'npm test' : files.includes('Cargo.toml') ? 'cargo test' : files.includes('go.mod') ? 'go test ./...' : ''
+  $('suggest').dataset.command = command
+  $('suggest').textContent = `${command} 넣기`
+  $('suggest').hidden = mode === 'new' || !command || $('testCommand').value.trim() === command
+}
+$('suggest').onclick = () => { $('testCommand').value = $('suggest').dataset.command; suggestCommand(); $('testCommand').focus() }
+$('testCommand').oninput = suggestCommand
+
 async function loadJobs() {
-  if (!root) return
+  if (!root) return []
+  const wanted = root
   const jobs = await api('jobs', {root})
-  $('jobs').replaceChildren(...jobs.map(job => {
-    const item = el('li', 'job' + (job.id === jobId ? ' on' : ''))
+  if (wanted !== root) return jobs
+  const live = jobs.find(item => !FINAL.includes(item.state))
+  // 목록은 추적할 작업을 찾는 데만 쓴다. 상태 전환과 알림은 status 응답으로 처리한다.
+  if (live && (!running || running.id !== live.id)) {
+    running = {id: live.id, state: live.state}
+    schedule(1000)
+  }
+  jobsPainter.paint('jobs', [root, jobId, composing, jobs], () => $('jobs').replaceChildren(...jobs.map(item => {
+    const line = el('li')
     const open = el('button', 'jobLink')
     open.type = 'button'
-    open.append(el('span', 'jobName', job.task), el('span', 'jobState s-' + job.state, STATES[job.state] || job.state))
-    open.title = when(job.created)
-    open.onclick = () => showJob(job.id)
-    item.append(open)
-    return item
-  }))
+    if (item.id === jobId && !composing) open.setAttribute('aria-current', 'true')
+    const facts = [dateTime(item.created)]
+    if (item.changed) facts.push(`파일 ${item.changed}개`)
+    if (item.rolled_back) facts.push('되돌림')
+    const meta = el('span', 'jobFacts')
+    meta.append(el('b', 's-' + item.state, STATES[item.state] || item.state), ' ' + facts.join(', '))
+    open.append(el('span', 'jobName', item.task), meta)
+    open.onclick = () => showJob(item.id)
+    line.append(open)
+    return line
+  })))
   $('jobsEmpty').hidden = jobs.length > 0
+  $('jobsEmpty').textContent = '이 프로젝트에는 아직 작업이 없습니다.'
+  renderRunning()
   return jobs
+}
+
+/* 새 작업 */
+
+// 작업 종류마다 다른 문구. 입력 항목의 표시는 setMode가 맡는다.
+const MODES = {
+  new: {title: '무엇을 만들까요?', label: '만들고 싶은 것',
+    task: '예: 할 일을 추가하고 완료 표시할 수 있는 웹앱. 데이터는 파일에 저장하고, 화면은 깔끔하게.', test: '비우면 계획할 때 정합니다'},
+  edit: {title: '무엇을 고칠까요?', label: '맡길 작업',
+    task: '예: calc.py에 나눗셈 함수를 추가하고 test_calc.py에 테스트도 써 줘.', test: '비우면 검증을 건너뜁니다'},
+}
+let mode = 'new'
+
+function setMode(next) {
+  mode = next
+  localStorage.duetMode = next
+  $('modes').elements.mode.value = next
+  $('composeTitle').textContent = parentId ? '이어서 무엇을 맡길까요?' : MODES[next].title
+  $('taskLabel').textContent = MODES[next].label
+  $('task').placeholder = MODES[next].task
+  $('testCommand').placeholder = MODES[next].test
+  $('modes').hidden = Boolean(parentId)
+  $('newFields').hidden = next !== 'new'
+  suggestCommand()
+}
+$('modes').onchange = e => { $('testCommand').value = ''; setMode(e.target.value) }
+
+function compose(options = {}) {
+  view++
+  composing = true
+  parentId = options.parent || ''
+  if (options.from) {
+    const from = options.from
+    $('testCommand').value = from.test_command
+    for (const provider of ['claude', 'codex']) {
+      const member = from.team.find(agent => agent.provider === provider)
+      const name = provider === 'claude' ? 'Claude' : 'Codex'
+      $('use' + name).checked = Boolean(member)
+      $(provider + 'Model').value = member ? member.model : ''
+    }
+    $('lead').value = from.team[0].provider
+    $('confirmPlan').checked = Boolean(from.confirm_plan)
+    $('task').value = parentId ? '' : from.task
+    if (from.new_project && !parentId) {
+      const cut = from.root.lastIndexOf('/')
+      $('location').value = from.root.slice(0, cut) || '/'
+      $('projectName').value = from.root.slice(cut + 1)
+    }
+    saveDraft()
+  }
+  $('parentNote').hidden = !parentId
+  if (parentId) $('parentText').textContent = `이전 작업의 내용을 함께 전달합니다: ${short(options.from.task, 80)}`
+  setMode(parentId ? 'edit' : options.mode || (options.from ? (options.from.new_project ? 'new' : 'edit') : mode))
+  syncView()
+  $('task').focus()
+}
+$('parentClear').onclick = () => compose()
+
+function syncView() {
+  $('taskForm').hidden = !composing
+  $('jobPanel').hidden = composing || !job
+  $('composeClose').hidden = !jobId
+  $('newBtn').hidden = composing
+  renderRunning()
+  setTitle()
+  loadJobs().catch(() => {})
+}
+
+function saveDraft() { localStorage.duetDraft = $('task').value }
+$('task').oninput = saveDraft
+$('task').onkeydown = e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); $('taskForm').requestSubmit() }
 }
 
 function team() {
   const members = []
   if ($('useClaude').checked) members.push({name: 'Claude', provider: 'claude', model: $('claudeModel').value.trim()})
   if ($('useCodex').checked) members.push({name: 'Codex', provider: 'codex', model: $('codexModel').value.trim()})
-  members.sort((a, b) => (b.provider === $('lead').value) - (a.provider === $('lead').value))
-  return members
+  return members.sort((a, b) => (b.provider === $('lead').value) - (a.provider === $('lead').value))
 }
 
-$('rootForm').onsubmit = e => { e.preventDefault(); openRoot($('root').value) }
-$('filter').oninput = renderFiles
 $('taskForm').onsubmit = async e => {
   e.preventDefault()
-  if (!root) return notice('먼저 프로젝트 폴더를 여세요.')
+  if ($('startBtn').disabled) return
+  const creating = mode === 'new'
+  if (creating && !$('projectName').value.trim()) { toast('프로젝트 이름을 적으세요.', true); return $('projectName').focus() }
+  if (!creating && !root) { toast('먼저 위에서 프로젝트 폴더를 여세요.', true); return $('root').focus() }
+  if (!$('task').value.trim()) { toast('맡길 작업을 적으세요.', true); return $('task').focus() }
   const members = team()
-  if (!members.length) return notice('참여 에이전트를 한 명 이상 선택하세요.')
-  $('startBtn').disabled = true
-  try {
-    const id = await api('start', {root, task: $('task').value, test_command: $('testCommand').value, team: members})
-    localStorage.duetTestCommand = $('testCommand').value
-    $('task').value = ''
+  if (!members.length) return toast('참여 에이전트를 한 명 이상 고르세요.', true)
+  await busyWhile($('startBtn'), async () => {
+    const mine = view
+    const place = creating ? {name: $('projectName').value.trim(), location: $('location').value.trim()} : {root}
+    const request = {...place, task: $('task').value, test_command: $('testCommand').value, team: members,
+      confirm_plan: $('confirmPlan').checked, parent: parentId}
+    const id = await api(creating ? 'create' : 'start', request)
+    if (creating) localStorage.duetLocation = request.location
+    else localStorage.duetTestCommand = request.test_command
+    localStorage.duetConfirmPlan = request.confirm_plan ? '1' : '0'
+    running = {id, state: 'planning'}
+    if (mine !== view) { renderRunning(); schedule(0); return toast('작업을 시작했습니다.') }
+    if ($('task').value === request.task) { $('task').value = ''; $('projectName').value = ''; saveDraft() }
+    parentId = ''
+    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {})
     await showJob(id)
-    await loadJobs()
-  } finally {
-    $('startBtn').disabled = false
+  })
+}
+
+async function loadAgents() {
+  const list = await api('agents')
+  for (const agent of list) {
+    const node = $(agent.provider + 'Status')
+    if (!node) continue
+    const bad = !agent.installed || agent.logged_in === false
+    node.textContent = !agent.installed ? '설치되어 있지 않습니다' :
+      agent.logged_in === false ? `로그인이 필요합니다. 터미널에서 ${agent.provider === 'codex' ? 'codex login' : 'claude'} 실행` :
+      agent.logged_in ? '준비됨' : '로그인 상태를 확인하지 못했습니다'
+    node.title = agent.version || ''
+    node.classList.toggle('bad', bad)
   }
+}
+
+/* 작업 보기 */
+
+function leaveJob() {
+  clearTimeout(timer)
+  ticket++
+  jobId = ''
+  job = null
+  localStorage.removeItem('duetJob')
+  if (running) schedule(1500)
 }
 
 async function showJob(id) {
-  jobId = id
-  localStorage.duetJob = id
-  lastState = ''
   clearTimeout(timer)
-  setComposing(false)
+  ticket++
+  view++
+  if (id !== jobId) {
+    $('jobPanel').hidden = true  // 이전 작업의 버튼이 새 작업에 눌리지 않게 바로 감춘다.
+    job = null
+    resetView()
+  }
+  jobId = id
+  composing = false
+  localStorage.duetJob = id
   await refresh()
+  syncView()
+}
+
+function schedule(delay) {
+  clearTimeout(timer)
+  timer = setTimeout(() => refresh().catch(() => {}), delay)
 }
 
 async function refresh() {
-  if (!jobId) return
-  let job
+  const mine = ++ticket
+  const id = jobId
+  let next = null
   try {
-    job = await api('status', {id: jobId})
+    if (id) next = await api('status', {id})
+    if (mine !== ticket) return
+    if (running && running.id !== id) {
+      const other = await api('status', {id: running.id})
+      if (mine !== ticket) return
+      track(other)
+    }
   } catch (error) {
-    if (/찾을 수 없/.test(error.message)) { jobId = ''; localStorage.removeItem('duetJob'); setComposing(true); return }
-    timer = setTimeout(refresh, 3000)
-    throw error
+    if (mine !== ticket) return
+    if (/찾을 수 없/.test(error.message)) {
+      if (id && !next) { leaveJob(); composing = true; syncView(); return }
+      running = null
+      renderRunning()
+    } else {
+      if (!error.denied) schedule(3000)
+      throw error
+    }
   }
-  if (job.root !== root) {
-    await openRoot(job.root)
+  if (next) {
+    if (next.root !== root) await loadRoot(next.root).catch(error => toast(error.message, true))
+    if (mine !== ticket) return
+    const before = job && job.id === next.id ? job.state : ''
+    job = next
+    track(job)
+    renderJob(job)
+    $('jobPanel').hidden = composing
+    if (before !== job.state) {
+      loadJobs().catch(() => {})
+      if (before && (FINAL.includes(job.state) || job.state === 'approval')) {
+        reloadFiles().catch(() => {})
+      }
+    }
   }
+  if (running) schedule(1000)
+}
+
+// 진행 중인 작업의 상태가 바뀌면 알린다.
+function track(item) {
+  const known = running && running.id === item.id ? running.state : ''
+  if (FINAL.includes(item.state)) { if (running && running.id === item.id) running = null }
+  else running = {id: item.id, state: item.state}
+  if (known && known !== item.state) {
+    $('live').textContent = STATES[item.state]
+    if (MY_TURN.includes(item.state) || FINAL.includes(item.state)) announce(item)
+  }
+  renderRunning()
+  setTitle()
+}
+
+function announce(item) {
+  if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return
+  const note = new Notification(`Duet: ${STATES[item.state]}`, {body: short(item.task, 120), tag: item.id})
+  note.onclick = () => { window.focus(); showJob(item.id); note.close() }
+}
+
+function renderRunning() {
+  const show = running && (composing || running.id !== jobId)
+  $('runningBtn').hidden = !show
+  if (!show) return
+  $('runningBtn').textContent = MY_TURN.includes(running.state) ? STATES[running.state] : '진행 중인 작업 보기'
+  $('runningBtn').classList.toggle('mine', MY_TURN.includes(running.state))
+}
+$('runningBtn').onclick = () => running && showJob(running.id)
+
+function setTitle() {
+  const state = running ? running.state : !composing && job ? job.state : ''
+  document.title = state ? `${STATES[state]} - Duet` : 'Duet'
+}
+
+/* 동작 */
+
+$('taskMore').onclick = () => {
+  $('taskMore').setAttribute('aria-expanded', String($('taskMore').getAttribute('aria-expanded') !== 'true'))
   renderJob(job)
-  if (job.state !== lastState) {
-    const entering = job.state
-    lastState = entering
-    loadJobs().catch(() => {})
-    if (['approval', 'testing', 'reviewing'].includes(entering)) openRoot(root).catch(() => {})
-  }
-  if (!FINAL.includes(job.state)) {
-    timer = setTimeout(refresh, 1000)
-  } else {
-    loadJobs()
-    if (job.changes && Object.keys(job.changes).length) openRoot(root)
-  }
 }
-
-function renderJob(job) {
-  if (!composing) { $('jobPanel').hidden = false; $('inspector').hidden = false }
-  $('jobTask').textContent = job.task
-  const done = (job.steps || []).filter(s => s.status === 'done').length
-  $('jobMeta').textContent = job.steps && job.steps.length ? `단계 ${done} / ${job.steps.length} 완료` : '계획을 세우는 중'
-  $('jobState').textContent = STATES[job.state] || job.state
-  $('jobState').className = 's-' + job.state
-  $('factTeam').textContent = job.team.map((a, i) => a.name + (i === 0 ? ' (계획)' : '') + (a.model ? ' · ' + a.model : '')).join(', ')
-  $('factTest').textContent = job.test_command || '없음'
-  $('factChanged').textContent = Object.keys(job.changes || {}).length + '개'
-  $('factRepairs').textContent = `${job.repairs} / 2`
-  $('factStarted').textContent = when(job.created)
-  const running = !FINAL.includes(job.state)
-  $('cancelBtn').hidden = !running
-  $('rollbackBtn').hidden = running || !Object.keys(job.changes || {}).length
-  $('jobError').hidden = !job.error
-  const approval = job.state === 'approval' && job.approval
-  $('approvalBox').hidden = !approval
-  if (approval) {
-    $('approvalInfo').textContent = approval.round ? `${approval.round}차 수리 후 다시 바뀐 파일입니다.` : '이번 작업에서 바뀐 파일입니다.'
-    $('approvalFiles').replaceChildren(...approval.files.map(name => {
-      const item = el('li', approval.risky.includes(name) ? 'riskyFile' : '', name)
-      if (approval.risky.includes(name)) item.append(el('span', 'tag', '실행 설정 파일'))
-      return item
-    }))
-    $('approvalRisky').hidden = !approval.risky.length
-    $('approvalRisky').textContent = approval.risky.length ?
-      `주의: ${approval.risky.join(', ')} 은(는) 검증 명령이 직접 실행할 수 있는 파일입니다. 내용을 꼭 확인하세요.` : ''
-    $('approvalCommand').textContent = '$ ' + job.test_command
-  }
-  $('jobError').textContent = job.error || ''
-
-  let reached = FLOW.indexOf(job.state)
-  if (job.state === 'repairing' || job.state === 'approval') reached = FLOW.indexOf('testing')
-  if (job.state === 'failed' || job.state === 'cancelled') {
-    reached = (job.reviews || []).length ? 3 : (job.checks || []).length ? 2 :
-      (job.steps || []).some(s => s.status !== 'pending') ? 1 : 0
-  }
-  $('pipeline').replaceChildren(...FLOW.map((state, i) => {
-    let cls = 'todo'
-    if (job.state === 'done' || i < reached) cls = 'past'
-    else if (i === reached) cls = job.state === 'approval' ? 'wait' : 'now'
-    if (job.state === 'failed' || job.state === 'cancelled') cls = i < reached ? 'past' : i === reached ? 'stop' : 'todo'
-    return el('li', cls, STATES[state])
-  }))
-
-  const atBottom = $('events').scrollHeight - $('events').scrollTop - $('events').clientHeight < 40
-  $('events').replaceChildren(...(job.events || []).map(([ts, who, text]) => {
-    const item = el('li', '')
-    item.append(el('time', '', new Date(ts * 1000).toLocaleTimeString('en-GB', {hour12: false})),
-      el('b', 'who-' + String(who).toLowerCase(), who), el('span', '', text))
-    return item
-  }))
-  if (atBottom) $('events').scrollTop = $('events').scrollHeight
-
-  $('steps').replaceChildren(...(job.steps || []).map(step => {
-    const item = el('li', 'step st-' + step.status)
-    item.append(el('div', 'stepHead', `${step.title}`),
-      el('div', 'muted', `${step.agent} · ${step.files.join(', ') || '파일 없음'} · ${({pending: '대기', done: '완료', failed: '실패'})[step.status] || step.status}`))
-    if (step.summary) item.append(el('p', '', step.summary))
-    return item
-  }))
-  if (!job.steps || !job.steps.length) $('steps').replaceChildren(el('li', 'muted', '아직 계획이 없습니다.'))
-
-  const changes = Object.entries(job.changes || {})
-  $('changes').replaceChildren(...(changes.length ? changes.map(([name, c]) => {
-    const box = el('details', 'change')
-    const tag = c.before === null ? '새 파일' : c.after === null ? '삭제' : '수정'
-    box.append(el('summary', '', `${name} · ${tag}`), renderDiff(c.before || '', c.after || ''))
-    return box
-  }) : [el('p', 'muted', '변경된 파일이 없습니다.')]))
-
-  $('checks').replaceChildren(...((job.checks || []).length ? job.checks.map((check, i) => {
-    const box = el('details', 'check ' + (check.code === 0 ? 'ok' : 'bad'))
-    box.open = i === job.checks.length - 1
-    box.append(el('summary', '', `${i + 1}차 · ${check.command} · 종료 코드 ${check.code}`), el('pre', '', check.output))
-    return box
-  }) : [el('p', 'muted', job.test_command ? '아직 검증 전입니다.' : '검증 명령이 없어 생략합니다.')]))
-
-  $('reviews').replaceChildren(...((job.reviews || []).length ? job.reviews.map((review, i) => {
-    const box = el('div', 'review ' + (review.ok ? 'ok' : 'bad'))
-    box.append(el('strong', '', `${i + 1}차 · ${review.agent} · ${review.ok ? '통과' : '수정 필요'}`))
-    const list = el('ul', '')
-    list.append(...(review.issues || []).map(issue => el('li', '', issue)))
-    box.append(list)
-    return box
-  }) : [el('p', 'muted', '아직 검토 전입니다.')]))
+$('newBtn').onclick = () => compose()
+$('composeClose').onclick = () => showJob(jobId)
+$('followBtn').onclick = () => compose({from: job, parent: job.id})
+$('retryBtn').onclick = () => compose({from: job})
+$('toChanges').onclick = () => showFile(job, job.approval && job.approval.files[0])
+// 동작의 대상은 언제나 화면에 그려진 job이다. 누른 순간의 값을 붙잡아 쓴다.
+$('cancelBtn').onclick = () => busyWhile($('cancelBtn'), async () => {
+  await api('cancel', {id: job.id})
+  await refresh()
+})
+const approve = (button, {id, gate}) => busyWhile(button, async () => {
+  try { await api('approve', {id, gate}) } finally { await refresh() }
+})
+$('approveBtn').onclick = () => approve($('approveBtn'), job)
+$('planApprove').onclick = async () => {
+  const shown = job
+  if ($('planNote').value.trim() && !await ask('적은 의견을 빼고 시작할까요?', '바꾸고 싶은 점은 "계획 다시 받기"를 눌러야 전달됩니다.', '의견 없이 시작')) return
+  await approve($('planApprove'), shown)
+  $('planNote').value = ''
 }
-
-function renderDiff(before, after) {
-  const a = before.split('\n'), b = after.split('\n')
-  const pre = el('pre', 'diff')
-  if (a.length * b.length > 4_000_000) {
-    pre.textContent = after
-    return pre
-  }
-  const dp = Array.from({length: a.length + 1}, () => new Uint32Array(b.length + 1))
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--)
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
-  let i = 0, j = 0
-  const add = (cls, text) => pre.append(el('span', cls, text + '\n'))
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { add('same', '  ' + a[i]); i++; j++ }
-    else if (j < b.length && (i >= a.length || dp[i][j + 1] >= dp[i + 1][j])) { add('plus', '+ ' + b[j]); j++ }
-    else { add('minus', '- ' + a[i]); i++ }
-  }
-  return pre
+$('planRevise').onclick = () => {
+  if (!$('planNote').value.trim()) { toast('계획에서 바꿀 점을 적으세요.', true); return $('planNote').focus() }
+  return busyWhile($('planRevise'), async () => {
+    await api('revise', {id: job.id, gate: job.gate, note: $('planNote').value})
+    $('planNote').value = ''
+    await refresh()
+  })
 }
-
-$('cancelBtn').onclick = async () => {
-  await api('cancel', {id: jobId})
-  refresh()
+$('copyRun').onclick = async () => {
+  await navigator.clipboard.writeText(runCommand(job))
+  toast('실행 명령을 복사했습니다.')
 }
-$('approveBtn').onclick = async () => {
-  $('approveBtn').disabled = true
-  try {
-    await api('approve', {id: jobId})
-  } finally {
-    $('approveBtn').disabled = false
-  }
-  refresh()
-}
+$('patchBtn').onclick = () => busyWhile($('patchBtn'), async () => {
+  const {id} = job
+  const text = await api('patch', {id})
+  const link = el('a')
+  link.href = URL.createObjectURL(new Blob([text], {type: 'text/x-patch'}))
+  link.download = `duet-${id.slice(0, 8)}.patch`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+  toast('패치를 내려받았습니다. git apply로 적용할 수 있습니다.')
+})
 $('rollbackBtn').onclick = async () => {
-  if (!confirm('이 작업이 바꾼 파일을 작업 전 상태로 되돌릴까요? 새로 만든 파일은 삭제됩니다.')) return
-  await api('rollback', {id: jobId})
-  notice('되돌렸습니다.')
-  await openRoot(root)
-  refresh()
+  const {id} = job
+  if (!await ask('변경을 되돌릴까요?', '이 작업이 바꾼 파일을 작업 전 내용으로 돌립니다. 새로 만든 파일은 지웁니다.', '변경 되돌리기')) return
+  await busyWhile($('rollbackBtn'), async () => {
+    await api('rollback', {id})
+    toast('변경을 되돌렸습니다.')
+    await loadRoot(root)
+    if (jobId === id) await refresh()
+  })
 }
-function openTab(tab) {
-  for (const button of $('tabs').children) button.classList.toggle('on', button.dataset.tab === tab)
-  for (const panel of document.querySelectorAll('.tab')) panel.hidden = panel.id !== 'tab-' + tab
+$('deleteBtn').onclick = async () => {
+  const {id} = job
+  const left = Object.keys(job.changes || {}).length && !job.rolled_back ? ' 이 작업의 변경은 더 이상 되돌릴 수 없습니다.' : ''
+  if (!await ask('작업 기록을 지울까요?', '프로젝트 파일은 그대로 둡니다.' + left, '기록 삭제')) return
+  await api('delete', {id})
+  if (jobId === id) { leaveJob(); compose() }
+  toast('기록을 삭제했습니다.')
 }
-$('tabs').onclick = e => {
-  const tab = e.target.dataset && e.target.dataset.tab
-  if (tab) openTab(tab)
-}
-$('toChanges').onclick = () => {
-  openTab('changes')
-  for (const box of document.querySelectorAll('#changes details')) box.open = true
-  $('tabs').querySelector('[data-tab=changes]').focus()
-}
-$('newBtn').onclick = () => setComposing(true)
-$('composeClose').onclick = () => { setComposing(false); $('newBtn').focus() }
 
 async function boot() {
-  $('testCommand').value = localStorage.duetTestCommand || ''
+  mode = localStorage.duetMode === 'edit' ? 'edit' : 'new'
+  $('testCommand').value = mode === 'edit' ? localStorage.duetTestCommand || '' : ''
+  $('confirmPlan').checked = localStorage.duetConfirmPlan !== '0'
+  $('task').value = localStorage.duetDraft || ''
+  resetView()
+  renderFiles()
+  syncView()
+  setMode(mode)
   const start = await api('startup')
+  $('location').value ||= localStorage.duetLocation || start.location
+  loadAgents().catch(() => {
+    for (const id of ['claudeStatus', 'codexStatus']) $(id).textContent = '상태를 확인하지 못했습니다'
+  })
+  const saved = localStorage.duetJob || ''
   const initial = start.root || localStorage.duetRoot || ''
-  if (initial) await openRoot(initial).catch(error => notice(error.message))
-  if (!jobId && root) {
-    // 새 브라우저로 열어도 진행 중인 작업부터 보여 준다.
-    const jobs = await loadJobs().catch(() => [])
-    const active = (jobs || []).find(job => !FINAL.includes(job.state))
-    if (active) jobId = active.id
+  if (initial) await loadRoot(initial).catch(error => toast(error.message, true))
+  if (start.active) return showJob(start.active)
+  if (saved) {
+    const old = await api('status', {id: saved}).catch(() => null)
+    if (old && (!root || old.root === root)) return showJob(saved)
+    localStorage.removeItem('duetJob')
   }
-  setComposing(!jobId)
-  if (jobId) await showJob(jobId).catch(() => {})
+  $(mode === 'new' ? 'projectName' : root ? 'task' : 'root').focus()
 }
 boot()

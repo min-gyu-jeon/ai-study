@@ -1,4 +1,5 @@
 """Agent CLI adapters and response parsing."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -89,14 +90,77 @@ def call(agent: dict, prompt: str, *, on_start=None) -> str:
         except OSError as exc:
             raise AgentError(f"{provider} CLI를 실행할 수 없습니다.") from exc
         if process.returncode:
-            if re.search(r"(?:usage|rate)[ _-]*limit|quota exceeded|too many requests|"
-                         r"\b429\b|hit your limit|out of (?:usage|credits)",
-                         stderr, re.IGNORECASE):
-                raise AgentError(f"{provider} 사용량 또는 요청 한도에 도달했습니다.")
-            raise AgentError(f"{provider} CLI가 실패했습니다 (종료 코드 {process.returncode}).")
+            raise AgentError(_failure(provider, process.returncode, response, stderr))
     if not isinstance(response, str) or not response.strip():
         raise AgentError("에이전트 응답이 비어 있습니다.")
     return response
+
+
+def _failure(provider, code, stdout, stderr):
+    output = stdout + "\n" + stderr
+    if re.search(r"(?:usage|rate)[ _-]*limit|quota exceeded|too many requests|"
+                 r"\b429\b|hit your limit|out of (?:usage|credits)", output, re.I):
+        return f"{provider} 사용량 또는 요청 한도에 도달했습니다."
+    if re.search(r"not logged in|login required|please (?:log|sign) in|"
+                 r"unauthorized|\b401\b|(?:token|session|login|authentication).*expired|"
+                 r"expired.*(?:token|session)", output, re.I):
+        return f"{provider} 로그인이 필요하거나 인증이 만료되었습니다."
+    output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
+    line = next((line.strip() for line in reversed(output.splitlines()) if line.strip()), "")
+    line = re.sub(r"[\w.+%'-]+@[\w.-]+", "[가림]", line)
+    line = re.sub(
+        r"\b(?:bearer|(?:api[ _-]?)?key|(?:access[ _-]?)?token|secret|password|authorization)"
+        r"""["']*(?:\s*[:=]\s*|\s+)(?:bearer\s+)?["']*[^\s,;"']+|"""
+        r"\b(?:sk|rk|pk)[_-][\w-]+|\b(?:gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA)[\w-]+|"
+        r"\b[A-Za-z0-9_+/=-]{24,}\b",
+        "[가림]", line, flags=re.I,
+    )
+    message = f"{provider} CLI가 실패했습니다 (종료 코드 {code})."
+    return f"{message} {line[:200]}" if line else message
+
+
+def _probe(provider, args):
+    try:
+        return subprocess.run(
+            [provider, *args], env=safe_env(), timeout=15, stdin=subprocess.DEVNULL,
+            capture_output=True, encoding="utf-8", errors="replace",
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def status() -> list[dict]:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        probes = {
+            provider: (pool.submit(_probe, provider, ["--version"]),
+                       pool.submit(_probe, provider, auth))
+            for provider, auth in (("claude", ["auth", "status"]), ("codex", ["login", "status"]))
+        }
+        result = []
+        for provider, (version_probe, auth_probe) in probes.items():
+            version, auth = version_probe.result(), auth_probe.result()
+            number, logged_in = "", None
+            if version is not None and version.returncode == 0:
+                match = re.search(r"(?<![\w.])v?(\d+\.\d+\.\d+)(?![\w.])", version.stdout)
+                if match:
+                    number = match[1]
+            if auth is not None:
+                if provider == "claude":
+                    try:
+                        data = json.loads(auth.stdout)
+                        if isinstance(data, dict) and type(data.get("loggedIn")) is bool:
+                            logged_in = data["loggedIn"]
+                    except (ValueError, RecursionError):
+                        pass
+                else:
+                    output = auth.stdout + "\n" + auth.stderr
+                    if re.search(r"^\s*not logged in\b", output, re.I | re.M):
+                        logged_in = False
+                    elif auth.returncode == 0 and re.search(r"^\s*logged in\b", output, re.I | re.M):
+                        logged_in = True
+            result.append({"provider": provider, "installed": version is not None or auth is not None,
+                           "logged_in": logged_in, "version": number})
+        return result
 
 
 def _reject_constant(value):
