@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>장부 검토</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/review.css">
+<script type="module" src="/js/review.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a href="/">내 장부</a>
+  <h1 id="title">장부를 여는 중</h1>
+  <p id="save-state" role="status"></p>
+  <button class="plain" id="reread" type="button" hidden>다시 읽기</button>
+  <button class="plain" id="delete" type="button">지우기</button>
+</header>
+<div class="desk">
+  <section class="photo" aria-label="장부 사진">
+    <button class="secondary" id="zoom" type="button">사진 확대</button>
+    <div id="frame" tabindex="0" role="region" aria-label="장부 사진 보기"><img id="photo" alt="올린 장부 사진"></div>
+  </section>
+  <main>
+    <section id="reading" hidden>
+      <h2>사진을 읽고 있어요</h2>
+      <p id="progress" role="status"></p>
+      <progress aria-label="읽는 중"></progress>
+      <p class="hint">창을 닫아도 계속 읽어요. 한 장에 4분쯤 걸려요.</p>
+      <button class="secondary" id="cancel" type="button">그만 읽기</button>
+    </section>
+    <section id="failed" hidden>
+      <h2>읽지 못했어요</h2>
+      <p id="failed-text"></p>
+      <button class="primary" id="retry" type="button">다시 읽기</button>
+    </section>
+    <div id="review" hidden>
+      <section class="summary">
+        <div><h2 id="headline" aria-live="polite"></h2><p id="verified"></p></div>
+        <div class="actions"><button class="primary" id="next" type="button">다음 확인할 줄</button><button class="secondary" id="export" type="button">엑셀로 저장</button></div>
+        <p id="export-hint" class="hint"></p>
+      </section>
+      <div class="settings">
+        <label>연도<input id="year" type="number" min="2000" max="2100" required></label>
+        <label>시작 잔액<input id="opening" inputmode="numeric" maxlength="40" placeholder="모르면 비워 두세요"></label>
+      </div>
+      <table>
+        <caption class="sr">읽은 장부. 칸을 눌러 고칠 수 있습니다.</caption>
+        <thead><tr><th scope="col"><span class="sr">검산</span></th><th scope="col">날짜</th><th scope="col">항목</th><th scope="col" class="money">수입</th><th scope="col" class="money">지출</th><th scope="col" class="money">잔액</th><th scope="col">메모</th><th scope="col"><span class="sr">줄 편집</span></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="undo" role="status"></p>
+      <button class="secondary" id="add" type="button">맨 아래에 줄 넣기</button>
+      <dl id="sums"></dl>
+    </div>
+  </main>
+</div>
+</body>
+</html>

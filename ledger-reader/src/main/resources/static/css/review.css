@@ -1,0 +1,80 @@
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .5rem clamp(1rem, 2vw, 1.75rem); }
+.bar a { color: inherit; min-height: 2.75rem; align-content: center; }
+.bar h1 { font-size: 1.25rem; }
+#save-state { margin-right: auto; color: var(--quiet); font-size: .9rem; }
+#save-state.error { color: var(--red); }
+#save-state button { min-height: 2rem; }
+.desk { display: grid; grid-template-columns: minmax(18rem, 2fr) minmax(0, 3.4fr); gap: 1.25rem; padding: 0 clamp(1rem, 2vw, 1.75rem) 2rem; align-items: start; }
+.photo { position: sticky; top: 1rem; display: grid; gap: .6rem; justify-items: start; }
+#frame { width: 100%; max-height: calc(100svh - 9rem); overflow: auto; border-radius: .35rem; background: #b9ccc1; }
+#frame img { display: block; width: 100%; min-height: 8rem; }
+#frame.zoomed img { width: 230%; max-width: none; }
+main { min-width: 0; background: var(--paper); border-radius: .5rem; padding: clamp(1rem, 2.2vw, 1.75rem); }
+#reading, #failed { display: grid; gap: .9rem; justify-items: start; padding-block: 2rem; }
+#progress { font-size: 1.15rem; }
+progress { width: min(100%, 22rem); accent-color: var(--link); }
+#review { display: grid; gap: 1.25rem; }
+.summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: .75rem 1.5rem; }
+.summary h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); }
+.summary .hint { width: 100%; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.settings { display: flex; flex-wrap: wrap; gap: 1rem; }
+.settings label { grid-template-columns: auto 1fr; align-items: center; gap: .6rem; }
+#year { width: 6.5rem; }
+#opening { width: 12rem; }
+
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { padding: .4rem .45rem; text-align: left; font-weight: 600; color: var(--green); border-bottom: 2px solid var(--green); }
+th.money { text-align: right; }
+th:nth-child(1) { width: 1.9rem; } th:nth-child(2) { width: 6.4rem; } th:nth-child(4), th:nth-child(5) { width: 6.2rem; } th:nth-child(6) { width: 7rem; } th:nth-child(7) { width: 6.6rem; } th:nth-child(8) { width: 4.6rem; }
+td { padding: 0; border-bottom: 1px solid var(--rule); }
+td input { width: 100%; min-height: 2.75rem; padding: .3rem .45rem; border: 0; background: transparent; }
+td input:focus-visible { outline-offset: -3px; }
+.money input { text-align: right; font-variant-numeric: tabular-nums; }
+tr.current td { background: #eef6f1; }
+.flag, tr.current .flag { background: var(--mark); box-shadow: inset 0 -3px var(--red); }
+.tools { white-space: nowrap; text-align: right; }
+.tools button { min-width: 2.2rem; padding: 0; text-decoration: none; font-size: 1.2rem; font-weight: 400; color: var(--quiet); }
+
+/* 검산 줄: 잔액이 이어지는 동안 선도 이어지고, 틀린 줄에서 끊긴다 */
+.chain { position: relative; border-bottom-color: transparent; }
+.chain::before { content: ""; position: absolute; left: .75rem; top: 0; bottom: -1px; width: 4px; }
+.chain::after { content: ""; position: absolute; left: calc(.75rem - 5px); top: calc(50% - 7px); width: 14px; height: 14px; border-radius: 50%; background: var(--paper); border: 2px solid #7f988b; }
+[data-state=linked] .chain::before { background: var(--link); }
+[data-state=linked] .chain::after { background: var(--link); border-color: var(--link); }
+[data-state=checked] .chain::after { border: 4px solid var(--link); }
+[data-state=broken] .chain::after { border-radius: 0; border: 0; width: 16px; height: 16px; left: calc(.75rem - 6px); background: linear-gradient(45deg, transparent 42%, var(--red) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--red) 42% 58%, transparent 58%); }
+.notes td { padding: .55rem .45rem .8rem 2.35rem; }
+.notes p { color: var(--red); font-weight: 600; }
+.notes .actions { margin-top: .4rem; }
+.fix { min-height: 2.75rem; padding: .3rem .9rem; border: 0; border-radius: .35rem; background: var(--red); color: #fff; font-weight: 600; cursor: pointer; }
+.fix:hover { background: #96211a; }
+.notes .plain:first-child { margin-left: -.7rem; }
+#undo:empty { display: none; }
+#add { justify-self: start; }
+#sums { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem 2.5rem; padding-top: 1rem; border-top: 2px solid var(--green); }
+#sums div { text-align: right; }
+dt { color: var(--quiet); font-size: .9rem; }
+dd { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 68rem) {
+  .desk { grid-template-columns: minmax(0, 1fr); padding-inline: clamp(.5rem, 2vw, 1.75rem); }
+  .photo { position: static; }
+  #frame { max-height: 42svh; }
+}
+@media (max-width: 44rem) {
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table, tbody { display: block; }
+  #rows tr:not(.notes) { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr); border-bottom: 1px solid var(--rule); padding-block: .4rem; }
+  #rows td { border: 0; }
+  .chain { grid-row: 1 / 5; }
+  .chain::before { top: -.4rem; bottom: calc(-.4rem - 1px); }
+  .date { grid-column: 2; } .item { grid-column: 3 / 5; }
+  .income { grid-column: 2; } .expense { grid-column: 3; } .balance { grid-column: 4; }
+  .memo { grid-column: 2 / 4; } .tools { grid-column: 4; display: flex; justify-content: end; align-items: end; }
+  #rows td input { padding-inline: .25rem; }
+  td[data-name]::before { content: attr(data-name); display: block; padding: .15rem .25rem 0; font-size: .8rem; color: var(--quiet); }
+  .money::before { text-align: right; }
+  .notes, .notes td { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { progress { display: none; } }

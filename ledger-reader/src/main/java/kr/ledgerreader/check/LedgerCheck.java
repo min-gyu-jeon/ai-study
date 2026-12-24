@@ -1,0 +1,205 @@
+package kr.ledgerreader.check;
+
+import static java.util.Locale.ROOT;
+
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+import kr.ledgerreader.ledger.Row;
+
+public final class LedgerCheck {
+    private static final Pattern DATE = Pattern.compile(
+        "(?:(\\d{4})([-./]))?(\\d{1,2})([-./])(\\d{1,2})");
+    private static final Pattern KOREAN_DATE = Pattern.compile("(?:(\\d{4})년\\s*)?(\\d{1,2})월\\s*(\\d{1,2})일");
+    private static final List<String> MONEY_FIELDS = List.of("income", "expense", "balance");
+
+    public record Issue(String code, String field, String message, String suggestion) {
+    }
+
+    public record CheckedRow(Row source, LocalDate date, Long income, Long expense, Long balance,
+                             List<Issue> issues, boolean verified) {
+    }
+
+    public record Summary(int rows, int verified, int needsReview, int blocked, long income, long expense,
+                          Long lastBalance) {
+    }
+
+    public record Result(List<CheckedRow> rows, Summary summary) {
+    }
+
+    private record Calculation(Long previous, Long expected, Long balance, Long income, Long expense) {
+        boolean verified() {
+            return expected != null && expected.equals(balance);
+        }
+
+        boolean mismatch() {
+            return expected != null && balance != null && !expected.equals(balance);
+        }
+    }
+
+    private LedgerCheck() {
+    }
+
+    public static boolean emptyAmount(String value) {
+        return value.isBlank() || value.strip().equals("-");
+    }
+
+    public static Long amount(String value) {
+        String number = value.replaceAll("(?U)\\s", "");
+        boolean negative = number.matches("^[−△▲-].*") || number.startsWith("(") && number.endsWith(")");
+        if (number.startsWith("(") && number.endsWith(")")) {
+            number = number.substring(1, number.length() - 1);
+        } else if (negative) {
+            number = number.substring(1);
+        }
+        number = number.replaceFirst("^₩", "").replaceFirst("원$", "");
+        if (!number.matches("(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)")) {
+            return null;
+        }
+        try {
+            long parsed = Long.parseLong(number.replace(",", ""));
+            return parsed >= 1_000_000_000_000L ? null : negative ? -parsed : parsed;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static boolean repeatDate(String value) {
+        return List.of("", "〃", "\"", "''").contains(value.strip());
+    }
+
+    public static LocalDate date(String value, int year, LocalDate previous) {
+        if (repeatDate(value)) {
+            return previous;
+        }
+        var korean = KOREAN_DATE.matcher(value.strip());
+        var numeric = DATE.matcher(value.strip());
+        try {
+            if (korean.matches()) {
+                int y = korean.group(1) == null ? year : Integer.parseInt(korean.group(1));
+                return LocalDate.of(y, Integer.parseInt(korean.group(2)), Integer.parseInt(korean.group(3)));
+            }
+            if (numeric.matches() && (numeric.group(1) == null || numeric.group(2).equals(numeric.group(4)))) {
+                int y = numeric.group(1) == null ? year : Integer.parseInt(numeric.group(1));
+                return LocalDate.of(y, Integer.parseInt(numeric.group(3)), Integer.parseInt(numeric.group(5)));
+            }
+        } catch (DateTimeException ex) {
+            return null;
+        }
+        return null;
+    }
+
+    public static Result run(int year, String openingBalance, List<Row> rows) {
+        var calculations = new ArrayList<Calculation>();
+        Long previous = amount(openingBalance);
+        Long lastBalance = previous;
+        for (Row row : rows) {
+            Long income = amount(row.income());
+            Long expense = amount(row.expense());
+            Long balance = amount(row.balance());
+            Long expected = null;
+            if (previous != null && valid(row.income(), income) && valid(row.expense(), expense)) {
+                expected = previous + zero(income) - zero(expense);
+            }
+            calculations.add(new Calculation(previous, expected, balance, income, expense));
+            previous = emptyAmount(row.balance()) ? expected : balance;
+            if (previous != null) {
+                lastBalance = previous;
+            }
+        }
+        var result = new ArrayList<CheckedRow>();
+        LocalDate previousDate = null;
+        LocalDate lastDate = null;
+        boolean explained = false;
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            var current = calculations.get(i);
+            var next = i + 1 < rows.size() ? calculations.get(i + 1) : null;
+            var issues = new ArrayList<Issue>();
+            LocalDate date = date(row.date(), year, previousDate);
+            previousDate = date;
+            if (date == null && (!repeatDate(row.date()) || !row.date().isBlank())) {
+                issues.add(new Issue("INVALID_DATE", "date", "날짜를 해석할 수 없습니다.", null));
+            }
+            if (date != null) {
+                if (lastDate != null && date.isBefore(lastDate)) {
+                    issues.add(new Issue("DATE_ORDER", "date", "앞줄의 날짜보다 이릅니다.", null));
+                }
+                lastDate = date;
+            }
+            invalidAmount(issues, "income", row.income(), current.income());
+            invalidAmount(issues, "expense", row.expense(), current.expense());
+            invalidAmount(issues, "balance", row.balance(), current.balance());
+            if (zero(current.income()) != 0 && zero(current.expense()) != 0) {
+                issues.add(new Issue("BOTH_AMOUNTS", "income", "수입과 지출이 모두 적혀 있습니다.", null));
+            }
+            boolean verified = current.verified();
+            boolean explainsNext = false;
+            if (current.mismatch() && !explained) {
+                explainsNext = next != null && next.mismatch()
+                    && current.expected() + zero(next.income()) - zero(next.expense()) == next.balance();
+                boolean surrounded = (i == 0 || calculations.get(i - 1).verified()) && next != null && next.verified();
+                issues.add(mismatch(row, current, explainsNext, surrounded));
+            }
+            explained = explainsNext;
+            for (String field : row.doubts()) {
+                if (!(verified && MONEY_FIELDS.contains(field))
+                    && issues.stream().noneMatch(issue -> issue.field().equals(field))) {
+                    issues.add(new Issue("DOUBT", field, "사진을 보고 이 칸을 확인해 주세요.", null));
+                }
+            }
+            if (row.checked()) {
+                issues.removeIf(issue -> !issue.code().startsWith("INVALID_"));
+            }
+            result.add(new CheckedRow(row, date, current.income(), current.expense(), current.balance(),
+                List.copyOf(issues), verified));
+        }
+        var summary = new Summary(rows.size(), (int) result.stream().filter(CheckedRow::verified).count(),
+            (int) result.stream().filter(row -> !row.issues().isEmpty()).count(),
+            (int) result.stream().filter(row -> row.issues().stream()
+                .anyMatch(issue -> issue.code().startsWith("INVALID_"))).count(),
+            result.stream().mapToLong(row -> zero(row.income())).sum(),
+            result.stream().mapToLong(row -> zero(row.expense())).sum(), lastBalance);
+        return new Result(List.copyOf(result), summary);
+    }
+
+    /** 앞뒤 잔액이 모두 검산된 줄(surrounded)만 금액 칸이 틀렸다고 본다. 아니면 어느 칸인지 단정할 수 없다. */
+    private static Issue mismatch(Row row, Calculation current, boolean explainsNext, boolean surrounded) {
+        String field = "balance";
+        String suggestion = null;
+        if (explainsNext) {
+            suggestion = money(current.expected());
+        } else if (surrounded && emptyAmount(row.income()) != emptyAmount(row.expense())) {
+            boolean income = !emptyAmount(row.income());
+            field = income ? "income" : "expense";
+            long candidate = income ? current.balance() - current.previous() : current.previous() - current.balance();
+            if (candidate > 0) {
+                suggestion = money(candidate);
+            }
+        }
+        String message = "%s + %s − %s = %s이지만 적힌 잔액은 %s입니다.".formatted(money(current.previous()),
+            money(zero(current.income())), money(zero(current.expense())), money(current.expected()),
+            money(current.balance()));
+        return new Issue("BALANCE_MISMATCH", field, message, suggestion);
+    }
+
+    private static void invalidAmount(List<Issue> issues, String field, String value, Long parsed) {
+        if (!valid(value, parsed)) {
+            issues.add(new Issue("INVALID_AMOUNT", field, "금액을 해석할 수 없습니다.", null));
+        }
+    }
+
+    private static boolean valid(String value, Long parsed) {
+        return parsed != null || emptyAmount(value);
+    }
+
+    private static String money(long amount) {
+        return String.format(ROOT, "%,d", amount);
+    }
+
+    private static long zero(Long amount) {
+        return amount == null ? 0 : amount;
+    }
+}

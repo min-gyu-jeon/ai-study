@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>손글씨 장부 읽기</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/home.css">
+<script type="module" src="/js/home.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>손글씨 장부를<br>엑셀로 옮기세요</h1>
+    <p>사진을 읽은 뒤 장부의 잔액으로 검산해, 잘못 읽은 칸을 찾아 드려요.</p>
+    <p id="engine" role="status"></p>
+  </header>
+  <form id="upload">
+    <label class="drop">
+      <input id="photo" type="file" accept="image/jpeg,image/png" class="sr">
+      <img id="preview" alt="고른 장부 사진">
+      <span class="pick" id="pick-text">장부 사진 고르기</span>
+      <span class="tip">날짜부터 잔액까지 한 장에 나오게, 위에서 똑바로 찍은 사진이 좋아요.</span>
+    </label>
+    <div class="details">
+      <label>장부 이름<input name="title" maxlength="80" required></label>
+      <div class="pair">
+        <label>연도<input name="year" type="number" min="2000" max="2100" required></label>
+        <label>시작 잔액 (알면)<input name="openingBalance" inputmode="numeric" maxlength="40" placeholder="예: 350,000"></label>
+      </div>
+      <p class="error" role="alert"></p>
+      <button class="primary" type="submit">장부 읽기</button>
+      <p class="hint">한 장에 4분쯤 걸려요. 읽는 동안 창을 닫아도 계속 읽어요.</p>
+    </div>
+  </form>
+  <section aria-labelledby="saved">
+    <div class="row"><h2 id="saved">내 장부</h2><button class="secondary" type="button" id="sample">예시 장부 열기</button></div>
+    <div id="ledgers"><p>불러오고 있어요</p></div>
+  </section>
+</main>
+</body>
+</html>
