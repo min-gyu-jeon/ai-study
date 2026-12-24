@@ -275,7 +275,7 @@ function show(ledger) {
     const drafted = ledger.draft.length > 0;
     $('#reading-title').textContent = drafted ? '초안을 먼저 보여 드려요' : '사진을 읽고 있어요';
     $('#progress').textContent = ledger.progress ? `꼼꼼히 다시 읽는 중이에요. ${ledger.progress}줄 읽었어요.`
-      : drafted ? '더 큰 모델이 꼼꼼히 다시 읽고, 두 결과가 다른 칸을 표시해요. 4분쯤 걸려요.' : '사진을 살펴보고 있어요.';
+      : drafted ? '더 큰 모델이 꼼꼼히 다시 읽고, 두 결과가 다른 칸을 표시해요. 10초 안팎이 걸려요.' : '사진을 살펴보고 있어요.';
     $('#cancel').textContent = drafted ? '기다리지 않고 초안으로 시작' : '그만 읽기';
     $('#draft').hidden = !drafted;
     if (drafted && !$('#draft tbody').rows.length) {

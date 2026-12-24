@@ -129,7 +129,7 @@ systemctl --user stop mingyu-studio-ui.service mingyu-studio-api.service
 
 이 PC에서 Docker Compose와 NVIDIA Container Toolkit이 필요합니다. compose.yaml은 기존 Docker 볼륨 mingyu-q4-speed-data(모델)와 mingyu-speed-compat(CUDA 12.8 호환 라이브러리)를 읽기 전용으로 연결합니다. 호환 라이브러리는 컨테이너 안에서만 사용합니다. 다른 PC로 옮기려면 두 볼륨도 준비해야 합니다.
 
-서버는 llama.cpp의 텍스트 API를 사용합니다. 16,384토큰 문맥, 동시 요청 한 개로 동작하며 GPU 메모리를 상시 점유합니다. 11442번 포트는 이 PC에서만 접근합니다. Ollama는 11434번을 그대로 사용합니다. 서버 중지 시에도 모델은 남습니다. 전용 서버가 꺼져 있으면 해당 직원의 작업이 중지됩니다.
+서버는 llama.cpp의 API를 사용합니다. 이미지 입력도 켜져 있어 `ledger-reader`가 장부 사진을 읽을 때 함께 씁니다. 16,384토큰 문맥, 동시 요청 한 개로 동작하며 GPU 메모리를 상시 점유합니다. 11442번 포트는 이 PC에서만 접근합니다. 서버 중지 시에도 모델은 남습니다. 전용 서버가 꺼져 있으면 해당 직원의 작업이 중지됩니다.
 
 ```sh
 docker compose up -d qwen4

@@ -46,7 +46,7 @@
 쓰기 요청(POST/PUT/DELETE)은 헤더 `X-Ledger: 1`이 없으면 403. 모든 요청에서 Host가 `127.0.0.1`/`localhost`/`[::1]`(포트 무관)이 아니면 403. CORS는 열지 않는다.
 오류: `{"code","message"}`. 400 `INVALID`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `CONFLICT`, 413 `TOO_LARGE`, 415 `BAD_IMAGE`. 알 수 없는 필드 400. 예상 못 한 오류는 클래스 이름과 스택만 로그에 남기고 500.
 
-- `GET /api/engine` → `{ready, model, message, quick}`(quick=빠른 읽기 모델이 설치됨) Ollama의 모델 목록과 vision 기능을 2초 제한으로 확인.
+- `GET /api/engine` → `{ready, model, message, quick}`(quick=빠른 읽기 모델이 설치됨) 모델 서버의 `/v1/models`에서 모델 이름과 이미지 입력 여부를 2초 제한으로 확인.
 - `GET /api/ledgers` → `[{id,title,status,createdAt,summary}]` 최신순. 사진 데이터를 읽지 않는다.
 - `POST /api/ledgers` multipart `photo`, `title`(1~80), `year`(2000~2100), `openingBalance`(선택, 금액 글자) → 202 `Ledger`. JPEG/PNG, 12MB·4천만 화소 이하. 전체를 디코드하기 전에 화소 수를 확인하고, 실제로 디코드되는지도 확인한다.
 - `POST /api/ledgers/sample` → 201 `Ledger`. `classpath:sample/ledger.jpg`와 `sample/ledger.json`(`{title,year,openingBalance,rows}`)으로 READY 장부를 만든다. 모델은 부르지 않는다.
@@ -67,9 +67,9 @@ status: `READING`(progress=지금까지 읽은 줄 수, 대기 중이면 null), 
 - 정밀 읽기 결과가 항상 기준이다. 초안과 줄을 맞춰 다르게 읽은 칸만 alternatives에 남기고 값은 바꾸지 않는다. 초안에만 있는 줄은 넣지 않고 줄 수를 error에 알린다.
 - 정밀 읽기가 실패·취소·중단됐을 때 이전 줄이 없으면 초안을 결과로 쓰고, 이전 줄이 있으면 그 줄을 유지한다.
 
-## 정밀 읽기(Ollama)
-- `OLLAMA_URL`(기본 `http://127.0.0.1:11434`), `LEDGER_MODEL`(기본 `qwen4:35b-a3b-64k`). 한 번에 한 장만 읽는 작업 스레드 1개. 전체 제한 10분, 5분 동안 새 글자가 없으면 실패.
-- `POST /api/chat` stream=true, think=false, temperature 0, `format`에 JSON 스키마, `num_predict` 12000. `done_reason`이 length면 실패로 처리하고 일부만 저장하지 않는다.
+## 정밀 읽기(OpenAI 호환 모델 서버)
+- `LEDGER_MODEL_URL`(기본 `http://127.0.0.1:11442`), `LEDGER_MODEL`(기본 `qwen4:35b-a3b-q4_K_M`). 한 번에 한 장만 읽는 작업 스레드 1개. 전체 제한 10분, 5분 동안 새 글자가 없으면 실패.
+- `POST /v1/chat/completions` stream=true, temperature 0, `response_format`에 JSON 스키마, `max_tokens` 11000(서버 문맥 16384에서 사진과 지시문 몫을 뺀 값). `finish_reason`이 length면 실패로 처리하고 일부만 저장하지 않는다.
 - 프롬프트와 스키마는 `resources/reader/prompt.txt`, `resources/reader/schema.json`에 둔다(Claude가 측정해 작성). 응답은 `{"rows":[{"c":[날짜,항목,수입,지출,잔액,메모],"d":[읽기 어려운 칸 번호 0~5]}]}`이고 `c`는 문자열 6개다. 응답 검증에 실패하면 FAILED.
 - 스트림에서 완성된 줄 수를 세어 progress로 알린다. 취소·삭제하면 HTTP 연결을 끊는다. 취소된 작업의 늦은 결과는 저장하지 않는다(작업마다 번호를 붙여 확인).
 - 서버 재시작 시 READING이던 장부는 FAILED("서버가 다시 시작돼…")로 바꾼다. 이전 줄이 있으면 READY.

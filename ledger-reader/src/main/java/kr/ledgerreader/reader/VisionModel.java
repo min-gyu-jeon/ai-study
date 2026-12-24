@@ -27,8 +27,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
-public class Ollama {
+public class VisionModel {
     private static final long CANCEL_CHECK = Duration.ofMillis(300).toNanos();
+    private static final String LOADING = "모델을 불러오는 중입니다. 2분쯤 뒤에 다시 시도해 주세요.";
+    private static final String CONNECTION = "사진 읽기 모델에 연결할 수 없습니다. 실행 상태를 확인해 주세요.";
+    private static final String REQUEST_FAILED = "사진 읽기 모델이 요청을 처리하지 못했습니다. 실행 상태를 확인해 주세요.";
+    private static final String INTERRUPTED = "모델 응답이 중간에 끊겼습니다. 다시 읽어 주세요.";
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final ObjectMapper json;
     private final String url;
@@ -39,7 +43,7 @@ public class Ollama {
     public record Engine(boolean ready, String model, String message) {
     }
 
-    public Ollama(ObjectMapper json, @Value("${ledger.ollama-url}") String url,
+    public VisionModel(ObjectMapper json, @Value("${ledger.model-url}") String url,
                   @Value("${ledger.model}") String model, @Value("${ledger.read-limit:PT10M}") Duration limit,
                   @Value("${ledger.idle-limit:PT5M}") Duration idle) {
         this.json = json;
@@ -52,25 +56,31 @@ public class Ollama {
     public Engine engine() {
         long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
         try {
-            var tags = query(request("/api/tags").GET().build(), deadline);
-            boolean installed = false;
-            for (var tag : tags.path("models")) {
-                installed |= model.equals(tag.path("name").asString()) || model.equals(tag.path("model").asString());
-            }
-            if (!installed) {
-                return new Engine(false, model, "Ollama에 지정된 모델을 설치해 주세요.");
-            }
-            var show = query(post("/api/show", Map.of("model", model)), deadline);
-            for (var capability : show.path("capabilities")) {
-                if ("vision".equals(capability.asString())) {
+            var models = query(request("/v1/models").GET().build(), deadline);
+            boolean found = false;
+            for (var entry : models.path("data")) {
+                if (!model.equals(entry.path("id").asString())) {
+                    continue;
+                }
+                found = true;
+                var modalities = entry.path("architecture").path("input_modalities");
+                if (modalities.isMissingNode()) {
                     return new Engine(true, model, "사진을 읽을 수 있습니다.");
                 }
+                for (var modality : modalities) {
+                    if ("image".equals(modality.asString())) {
+                        return new Engine(true, model, "사진을 읽을 수 있습니다.");
+                    }
+                }
             }
-            return new Engine(false, model, "사진을 읽을 수 있는 비전 모델을 지정해 주세요.");
+            return new Engine(false, model, found ? "사진을 읽을 수 있는 비전 모델을 지정해 주세요."
+                : "모델 서버에 지정된 사진 읽기 모델이 없습니다.");
+        } catch (ReadFailure ex) {
+            return new Engine(false, model, ex.getMessage());
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         } catch (Exception ex) {
-            return new Engine(false, model, "Ollama에 연결할 수 없습니다. 실행 상태를 확인해 주세요.");
+            return new Engine(false, model, CONNECTION);
         }
         return new Engine(false, model, "모델 확인이 중단되었습니다.");
     }
@@ -83,20 +93,22 @@ public class Ollama {
         CompletableFuture<HttpResponse<Void>> response = null;
         try {
             String prompt = resource("reader/prompt.txt");
-            var format = json.readTree(resource("reader/schema.json"));
-            var message = Map.of("role", "user", "content", prompt,
-                "images", List.of(Base64.getEncoder().encodeToString(photo)));
-            var body = Map.of("model", model, "messages", List.of(message), "format", format, "stream", true,
-                "think", false, "options", Map.of("temperature", 0, "num_predict", 12000));
-            response = client.sendAsync(post("/api/chat", body), info -> {
-                if (info.statusCode() == 404) {
-                    throw new ReadFailure("Ollama에 모델이 없습니다. 지정된 모델을 설치해 주세요.");
-                }
-                if (info.statusCode() != 200) {
-                    throw new ReadFailure("모델이 요청을 처리하지 못했습니다. Ollama 상태를 확인해 주세요.");
-                }
+            var schema = json.readTree(resource("reader/schema.json"));
+            String mime = photo.length >= 3 && photo[0] == (byte) 0xff && photo[1] == (byte) 0xd8
+                && photo[2] == (byte) 0xff ? "image/jpeg" : "image/png";
+            String image = "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(photo);
+            var message = Map.of("role", "user", "content", List.of(
+                Map.of("type", "image_url", "image_url", Map.of("url", image)),
+                Map.of("type", "text", "text", prompt)));
+            var format = Map.of("type", "json_schema",
+                "json_schema", Map.of("name", "ledger", "strict", true, "schema", schema));
+            var body = Map.of("model", model, "messages", List.of(message), "response_format", format,
+                "stream", true, "temperature", 0, "max_tokens", 11000);
+            response = client.sendAsync(post("/v1/chat/completions", body), info -> {
+                checkStatus(info.statusCode());
                 return HttpResponse.BodySubscribers.fromLineSubscriber(stream);
             });
+            var completion = CompletableFuture.anyOf(response, stream.finished);
             long deadline = System.nanoTime() + limit.toNanos();
             while (true) {
                 if (cancelled.getAsBoolean()) {
@@ -108,7 +120,7 @@ public class Ollama {
                     throw new ReadFailure("사진 읽기 시간이 초과되었습니다. 사진을 나누어 다시 읽어 주세요.");
                 }
                 try {
-                    response.get(Math.min(remaining, CANCEL_CHECK), TimeUnit.NANOSECONDS);
+                    completion.get(Math.min(remaining, CANCEL_CHECK), TimeUnit.NANOSECONDS);
                     break;
                 } catch (TimeoutException ex) {
                     // 새 글자가 왔거나 취소됐는지 다시 확인한다.
@@ -117,8 +129,8 @@ public class Ollama {
             if (stream.failure != null) {
                 throw stream.failure;
             }
-            if (!stream.done) {
-                throw new ReadFailure("모델 응답이 중간에 끊겼습니다. 다시 읽어 주세요.");
+            if (!stream.done || !stream.stopped) {
+                throw new ReadFailure(INTERRUPTED);
             }
             return decode(stream.content.toString());
         } catch (ExecutionException ex) {
@@ -129,7 +141,7 @@ public class Ollama {
                 }
                 cause = cause.getCause();
             }
-            throw new ReadFailure("Ollama에 연결할 수 없습니다. 실행 상태를 확인해 주세요.");
+            throw new ReadFailure(CONNECTION);
         } catch (IOException ex) {
             throw new ReadFailure("읽기 설정 파일을 열 수 없습니다. 설치 파일을 확인해 주세요.");
         } finally {
@@ -187,12 +199,19 @@ public class Ollama {
         var future = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         try {
             var response = future.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-            if (response.statusCode() != 200) {
-                throw new IOException();
-            }
+            checkStatus(response.statusCode());
             return json.readTree(response.body());
         } finally {
             future.cancel(true);
+        }
+    }
+
+    private void checkStatus(int status) {
+        switch (status) {
+            case 200 -> { }
+            case 503 -> throw new ReadFailure(LOADING);
+            case 404 -> throw new ReadFailure("모델 서버에 지정된 사진 읽기 모델이 없습니다.");
+            default -> throw new ReadFailure(REQUEST_FAILED);
         }
     }
 
@@ -227,7 +246,9 @@ public class Ollama {
         private volatile long lastText = System.nanoTime();
         private volatile Flow.Subscription subscription;
         private volatile boolean cancelled;
+        private final CompletableFuture<Void> finished = new CompletableFuture<>();
         private boolean done;
+        private boolean stopped;
         private ReadFailure failure;
         private int objects;
         private int arrays;
@@ -251,23 +272,27 @@ public class Ollama {
 
         @Override
         public void onNext(String line) {
-            if (cancelled || line.isBlank() || failure != null) {
+            if (cancelled || finished.isDone() || !line.startsWith("data:")) {
                 return;
             }
             try {
-                if (done) {
-                    throw malformed();
-                }
-                var chunk = json.readTree(line);
-                if (!chunk.path("done").isBoolean()) {
-                    throw malformed();
-                }
-                done = chunk.path("done").asBoolean();
-                if ("length".equals(chunk.path("done_reason").asString())) {
-                    failure = new ReadFailure("모델 응답이 너무 길어 잘렸습니다. 사진을 나누어 다시 읽어 주세요.");
+                String data = line.substring(5).strip();
+                if ("[DONE]".equals(data)) {
+                    done = true;
+                    finished.complete(null);
                     return;
                 }
-                var value = chunk.path("message").path("content");
+                var chunk = json.readTree(data);
+                if (chunk.has("error")) {
+                    throw new ReadFailure(REQUEST_FAILED);
+                }
+                var choice = chunk.path("choices").path(0);
+                String reason = choice.path("finish_reason").asString();
+                if ("length".equals(reason)) {
+                    throw new ReadFailure("모델 응답이 너무 길어 잘렸습니다. 사진을 나누어 다시 읽어 주세요.");
+                }
+                stopped |= "stop".equals(reason);
+                var value = choice.path("delta").path("content");
                 if (value.isString() && !value.asString().isEmpty()) {
                     lastText = System.nanoTime();
                     String text = value.asString();
@@ -278,7 +303,8 @@ public class Ollama {
                     countRows(text);
                 }
             } catch (RuntimeException ex) {
-                failure = malformed();
+                failure = ex instanceof ReadFailure readFailure ? readFailure : malformed();
+                finished.complete(null);
             }
         }
 
@@ -314,7 +340,10 @@ public class Ollama {
 
         @Override
         public void onError(Throwable error) {
-            failure = new ReadFailure("모델 응답이 중간에 끊겼습니다. 다시 읽어 주세요.");
+            if (!finished.isDone()) {
+                failure = new ReadFailure(INTERRUPTED);
+                finished.complete(null);
+            }
         }
 
         @Override

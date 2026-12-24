@@ -9,7 +9,7 @@ import kr.ledgerreader.check.CrossCheck;
 import kr.ledgerreader.check.LedgerCheck;
 import kr.ledgerreader.common.ApiException;
 import kr.ledgerreader.quick.QuickReader;
-import kr.ledgerreader.reader.Ollama;
+import kr.ledgerreader.reader.VisionModel;
 import kr.ledgerreader.reader.ReadQueue;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -26,17 +26,17 @@ public class LedgerService {
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transaction;
-    private final Ollama ollama;
+    private final VisionModel visionModel;
     private final ReadQueue queue;
     private final QuickReader quick;
 
     LedgerService(LedgerRepository repository, ObjectMapper json, Clock clock, TransactionTemplate transaction,
-                  Ollama ollama, ReadQueue queue, QuickReader quick) {
+                  VisionModel visionModel, ReadQueue queue, QuickReader quick) {
         this.repository = repository;
         this.json = json;
         this.clock = clock;
         this.transaction = transaction;
-        this.ollama = ollama;
+        this.visionModel = visionModel;
         this.queue = queue;
         this.quick = quick;
     }
@@ -146,7 +146,7 @@ public class LedgerService {
             if (!draft.isEmpty()) {
                 whileReading(id, attempt, ledger -> ledger.draft(json.writeValueAsString(draft)));
             }
-            var rows = ollama.read(photo.get(), count -> progress(id, attempt, count), cancelled);
+            var rows = visionModel.read(photo.get(), count -> progress(id, attempt, count), cancelled);
             var compared = CrossCheck.compare(rows, draft);
             String notice = compared.missed() == 0 ? null
                 : "다른 모델은 %d줄을 더 찾았습니다. 빠진 줄이 없는지 사진과 비교해 주세요.".formatted(compared.missed());
@@ -156,7 +156,7 @@ public class LedgerService {
             // 취소한 쪽에서 이미 상태를 바꿨다.
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        } catch (Ollama.ReadFailure ex) {
+        } catch (VisionModel.ReadFailure ex) {
             whileReading(id, attempt, ledger -> ledger.fail(ex.getMessage(), hasRows(ledger)));
         } catch (RuntimeException ex) {
             var safe = new RuntimeException(ex.getClass().getName());
