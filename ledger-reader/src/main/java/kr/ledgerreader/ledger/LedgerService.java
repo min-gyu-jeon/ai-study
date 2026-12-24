@@ -5,8 +5,10 @@ import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import kr.ledgerreader.check.CrossCheck;
 import kr.ledgerreader.check.LedgerCheck;
 import kr.ledgerreader.common.ApiException;
+import kr.ledgerreader.quick.QuickReader;
 import kr.ledgerreader.reader.Ollama;
 import kr.ledgerreader.reader.ReadQueue;
 import org.slf4j.LoggerFactory;
@@ -26,15 +28,17 @@ public class LedgerService {
     private final TransactionTemplate transaction;
     private final Ollama ollama;
     private final ReadQueue queue;
+    private final QuickReader quick;
 
     LedgerService(LedgerRepository repository, ObjectMapper json, Clock clock, TransactionTemplate transaction,
-                  Ollama ollama, ReadQueue queue) {
+                  Ollama ollama, ReadQueue queue, QuickReader quick) {
         this.repository = repository;
         this.json = json;
         this.clock = clock;
         this.transaction = transaction;
         this.ollama = ollama;
         this.queue = queue;
+        this.quick = quick;
     }
 
     synchronized LedgerView create(LedgerInput input, Photo photo, boolean read) {
@@ -138,8 +142,16 @@ public class LedgerService {
             if (photo.isEmpty()) {
                 return;
             }
+            var draft = quick.read(photo.get());
+            if (!draft.isEmpty()) {
+                whileReading(id, attempt, ledger -> ledger.draft(json.writeValueAsString(draft)));
+            }
             var rows = ollama.read(photo.get(), count -> progress(id, attempt, count), cancelled);
-            whileReading(id, attempt, ledger -> ledger.complete(json.writeValueAsString(rows)));
+            var compared = CrossCheck.compare(rows, draft);
+            String notice = compared.missed() == 0 ? null
+                : "다른 모델은 %d줄을 더 찾았습니다. 빠진 줄이 없는지 사진과 비교해 주세요.".formatted(compared.missed());
+            whileReading(id, attempt, ledger -> ledger.complete(
+                json.writeValueAsString(draft.isEmpty() ? rows : compared.rows()), notice));
         } catch (CancellationException ex) {
             // 취소한 쪽에서 이미 상태를 바꿨다.
         } catch (InterruptedException ex) {
@@ -182,7 +194,8 @@ public class LedgerService {
     }
 
     private LedgerView view(Ledger ledger) {
-        return LedgerView.from(ledger, check(ledger));
+        var draft = ledger.draftJson() == null ? List.<Row>of() : rows(ledger.draftJson());
+        return LedgerView.from(ledger, check(ledger), draft);
     }
 
     private LedgerCheck.Result check(Ledger ledger) {

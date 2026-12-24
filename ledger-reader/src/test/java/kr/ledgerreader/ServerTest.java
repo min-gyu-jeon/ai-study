@@ -24,10 +24,16 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import java.util.List;
 import kr.ledgerreader.ledger.LedgerService;
+import kr.ledgerreader.ledger.Row;
+import kr.ledgerreader.quick.QuickReader;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -43,6 +49,7 @@ class ServerTest {
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private LedgerService service;
+    @MockitoBean private QuickReader quick;
 
     @DynamicPropertySource
     static void configuration(DynamicPropertyRegistry registry) {
@@ -135,6 +142,21 @@ class ServerTest {
         jdbc.update("update ledger set status = 'READING' where id = ?", id);
         service.recover();
         assertThat(getLedger(path).get("status").asString()).isEqualTo("READY");
+    }
+
+    @Test
+    void draftIsComparedAndUsedWhenPreciseReadingStops() throws Exception {
+        when(quick.read(any())).thenReturn(List.of(
+            new Row("2/3", "다른 항목", "10", "", "110", "", List.of(), false)));
+        mode = "ok";
+        var compared = await(create(), "READY").get("rows").get(0);
+        assertThat(compared.get("item").asString()).isEqualTo("항목");
+        assertThat(compared.get("issues").get(0).get("suggestion").asString()).isEqualTo("다른 항목");
+        mode = "missing";
+        var fallback = await(create(), "READY");
+        assertThat(fallback.get("rows").get(0).get("item").asString()).isEqualTo("다른 항목");
+        assertThat(fallback.get("error").asString()).contains("초안");
+        assertThat(fallback.get("draft").size()).isZero();
     }
 
     @Test

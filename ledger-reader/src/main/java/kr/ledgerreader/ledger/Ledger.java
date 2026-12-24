@@ -28,6 +28,8 @@ public class Ledger {
     private Instant createdAt;
     @Column(columnDefinition = "TEXT")
     private String rowsJson;
+    @Column(columnDefinition = "TEXT")
+    private String draftJson;
     @Lob
     private byte[] photo;
     private String photoType;
@@ -57,20 +59,31 @@ public class Ledger {
         status = "READING";
         error = null;
         progress = null;
+        draftJson = null;
     }
 
-    void complete(String rowsJson) {
+    void draft(String rowsJson) {
+        draftJson = rowsJson;
+    }
+
+    void complete(String rowsJson, String notice) {
         this.rowsJson = rowsJson;
         status = "READY";
-        error = null;
+        error = notice;
         progress = null;
+        draftJson = null;
     }
 
-    /** 이전에 읽은 줄이 있으면 그 표를 계속 쓸 수 있게 둔다. */
+    /** 이전에 읽은 줄이 있으면 그 표를, 없으면 빠른 읽기 초안을 쓸 수 있게 둔다. */
     void fail(String reason, boolean hasRows) {
+        if (!hasRows && draftJson != null) {
+            complete(draftJson, reason + " 빠르게 읽은 초안을 열었으니 모든 칸을 확인해 주세요.");
+            return;
+        }
         status = hasRows ? "READY" : "FAILED";
         error = reason;
         progress = null;
+        draftJson = null;
     }
 
     boolean reading(long number) {
@@ -119,6 +132,10 @@ public class Ledger {
 
     String rowsJson() {
         return rowsJson;
+    }
+
+    String draftJson() {
+        return draftJson;
     }
 
     Photo photo() {

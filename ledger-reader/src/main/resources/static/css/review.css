@@ -78,3 +78,13 @@ dd { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   .notes, .notes td { display: block; }
 }
 @media (prefers-reduced-motion: reduce) { progress { display: none; } }
+
+/* 초안은 읽기 전용이라 좁은 화면에서는 옆으로 밀어 본다 */
+#draft { width: 100%; overflow-x: auto; }
+#draft table { display: table; table-layout: auto; min-width: 34rem; }
+#draft thead { position: static; display: table-header-group; clip-path: none; }
+#draft tbody { display: table-row-group; }
+#draft th { width: auto; }
+#draft td { height: 2.4rem; padding: .3rem .45rem; color: var(--quiet); }
+#draft td::before { content: none; }
+#draft .money { text-align: right; font-variant-numeric: tabular-nums; }

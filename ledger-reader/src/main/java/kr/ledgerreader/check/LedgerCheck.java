@@ -13,7 +13,6 @@ public final class LedgerCheck {
     private static final Pattern DATE = Pattern.compile(
         "(?:(\\d{4})([-./]))?(\\d{1,2})([-./])(\\d{1,2})");
     private static final Pattern KOREAN_DATE = Pattern.compile("(?:(\\d{4})년\\s*)?(\\d{1,2})월\\s*(\\d{1,2})일");
-    private static final List<String> MONEY_FIELDS = List.of("income", "expense", "balance");
 
     public record Issue(String code, String field, String message, String suggestion) {
     }
@@ -144,11 +143,18 @@ public final class LedgerCheck {
                 issues.add(mismatch(row, current, explainsNext, surrounded));
             }
             explained = explainsNext;
-            for (String field : row.doubts()) {
-                if (!(verified && MONEY_FIELDS.contains(field))
-                    && issues.stream().noneMatch(issue -> issue.field().equals(field))) {
-                    issues.add(new Issue("DOUBT", field, "사진을 보고 이 칸을 확인해 주세요.", null));
+            // 두 모델의 금액이 한 칸만 다르면 검산으로 가려진다. 여러 칸이 다르면 양쪽 모두 계산이 맞을 수 있다.
+            boolean settled = verified && Row.MONEY.stream()
+                .filter(field -> !row.alternatives().getOrDefault(field, "").isBlank()).count() <= 1;
+            for (String field : Row.FIELDS) {
+                String other = row.alternatives().get(field);
+                if (other == null && !row.doubts().contains(field) || settled && Row.MONEY.contains(field)
+                    || issues.stream().anyMatch(issue -> issue.field().equals(field))) {
+                    continue;
                 }
+                issues.add(other == null
+                    ? new Issue("DOUBT", field, "사진을 보고 이 칸을 확인해 주세요.", null)
+                    : differ(field, other));
             }
             if (row.checked()) {
                 issues.removeIf(issue -> !issue.code().startsWith("INVALID_"));
@@ -183,6 +189,12 @@ public final class LedgerCheck {
             money(zero(current.income())), money(zero(current.expense())), money(current.expected()),
             money(current.balance()));
         return new Issue("BALANCE_MISMATCH", field, message, suggestion);
+    }
+
+    private static Issue differ(String field, String other) {
+        return other.isBlank()
+            ? new Issue("READERS_DIFFER", field, "다른 모델은 이 칸을 빈칸으로 봤습니다. 사진을 확인해 주세요.", null)
+            : new Issue("READERS_DIFFER", field, "다른 모델이 읽은 글자는 ‘%s’입니다. 사진을 확인해 주세요.".formatted(other), other);
     }
 
     private static void invalidAmount(List<Issue> issues, String field, String value, Long parsed) {

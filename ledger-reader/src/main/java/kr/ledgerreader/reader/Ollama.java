@@ -76,6 +76,9 @@ public class Ollama {
     }
 
     public List<Row> read(byte[] photo, IntConsumer progress, BooleanSupplier cancelled) throws InterruptedException {
+        if (cancelled.getAsBoolean()) {
+            throw new CancellationException();
+        }
         Stream stream = new Stream(progress);
         CompletableFuture<HttpResponse<Void>> response = null;
         try {

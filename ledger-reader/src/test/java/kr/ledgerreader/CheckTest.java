@@ -2,6 +2,8 @@ package kr.ledgerreader;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import kr.ledgerreader.check.CrossCheck;
 import kr.ledgerreader.check.LedgerCheck;
 import kr.ledgerreader.ledger.Row;
 import org.junit.jupiter.api.Test;
@@ -79,6 +81,47 @@ class CheckTest {
         var result = LedgerCheck.run(2024, "100", List.of(row("10", "", "180"), row("10", "", "250")));
         assertThat(result.summary().needsReview()).isEqualTo(2);
         assertThat(result.rows().getFirst().issues().getFirst().suggestion()).isNull();
+    }
+
+    @Test
+    void crossCheckAlignsRowsAndKeepsValues() {
+        var precise = List.of(full("12/1", "우유 1개", "", "300", "700"), full("12/2", "버터", "", "100", "600"));
+        var other = List.of(full("12/1", "우유1개", "", "300", "1700"), full("12/1", "설탕", "", "50", ""),
+            full("12-2", "비터", "", "100원", "600"));
+        var result = CrossCheck.compare(precise, other);
+        assertThat(result.missed()).isEqualTo(1);
+        assertThat(result.rows()).extracting(Row::item).containsExactly("우유 1개", "버터");
+        assertThat(result.rows().get(0).alternatives()).isEqualTo(Map.of("balance", "1700"));
+        assertThat(result.rows().get(1).alternatives()).isEqualTo(Map.of("item", "비터"));
+    }
+
+    @Test
+    void differentReadingIsHiddenOnlyByVerifiedAmount() {
+        var row = full("12/1", "버터", "", "10", "90").withAlternatives(Map.of("item", "비터", "expense", "70"));
+        var verified = LedgerCheck.run(2026, "100", List.of(row)).rows().getFirst().issues();
+        var unknown = LedgerCheck.run(2026, "", List.of(row)).rows().getFirst().issues();
+        assertThat(verified).extracting(LedgerCheck.Issue::suggestion).containsExactly("비터");
+        assertThat(unknown).extracting(LedgerCheck.Issue::field).containsExactly("item", "expense");
+    }
+
+    @Test
+    void consistentButDifferentAmountsStayVisible() {
+        var row = full("12/1", "매출", "100", "", "100").withAlternatives(Map.of("income", "1000", "balance", "1000"));
+        var result = LedgerCheck.run(2026, "0", List.of(row)).rows().getFirst();
+        assertThat(result.verified()).isTrue();
+        assertThat(result.issues()).extracting(LedgerCheck.Issue::field).containsExactly("income", "balance");
+    }
+
+    @Test
+    void crossCheckPrefersContentOverSharedDate() {
+        var other = List.of(full("1/2", "간식", "", "50", ""), full("1/3", "회비", "", "110", ""));
+        var result = CrossCheck.compare(List.of(full("1/2", "회비", "", "100", "")), other);
+        assertThat(result.rows().getFirst().alternatives()).isEqualTo(Map.of("date", "1/3", "expense", "110"));
+        assertThat(result.missed()).isEqualTo(1);
+    }
+
+    private Row full(String date, String item, String income, String expense, String balance) {
+        return new Row(date, item, income, expense, balance, "", List.of(), false);
     }
 
     private Row row(String income, String expense, String balance) {

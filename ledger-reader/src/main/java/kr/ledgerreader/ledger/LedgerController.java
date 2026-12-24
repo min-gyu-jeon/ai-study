@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import kr.ledgerreader.common.ApiException;
 import kr.ledgerreader.export.LedgerExport;
+import kr.ledgerreader.quick.QuickReader;
 import kr.ledgerreader.reader.Ollama;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.ContentDisposition;
@@ -20,12 +21,15 @@ import tools.jackson.databind.ObjectMapper;
 class LedgerController {
     private final LedgerService service;
     private final Ollama ollama;
+    private final QuickReader quick;
     private final LedgerExport excel;
     private final ObjectMapper json;
 
-    LedgerController(LedgerService service, Ollama ollama, LedgerExport excel, ObjectMapper json) {
+    LedgerController(LedgerService service, Ollama ollama, QuickReader quick, LedgerExport excel,
+                     ObjectMapper json) {
         this.service = service;
         this.ollama = ollama;
+        this.quick = quick;
         this.excel = excel;
         this.json = json;
     }
@@ -33,9 +37,14 @@ class LedgerController {
     record Update(Long version, String title, int year, String openingBalance, List<Row> rows) {
     }
 
+    /** ready는 정밀 읽기(Ollama), quick은 빠른 읽기를 쓸 수 있는지다. */
+    record Engine(boolean ready, String model, String message, boolean quick) {
+    }
+
     @GetMapping("/engine")
-    Ollama.Engine engine() {
-        return ollama.engine();
+    Engine engine() {
+        var precise = ollama.engine();
+        return new Engine(precise.ready(), precise.model(), precise.message(), quick.ready());
     }
 
     @GetMapping("/ledgers")

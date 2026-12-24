@@ -14,7 +14,7 @@
 4. 사진과 장부는 이 컴퓨터에만 저장한다. 사진 내용, 장부 내용, 모델 응답은 로그에 남기지 않는다.
 
 ## 줄(Row)
-모든 칸은 문자열(없으면 ""). `{date,item,income,expense,balance,memo, doubts:[필드], checked:bool}`.
+모든 칸은 문자열(없으면 ""). `{date,item,income,expense,balance,memo, doubts:[필드], checked:bool, alternatives:{필드:다른 모델이 읽은 글자}}`.
 최대 길이: date·금액 40, item 200, memo 500. NUL 문자는 400. 한 장부는 최대 300줄. 필드 이름은 date,item,income,expense,balance,memo.
 
 해석(저장된 글자는 그대로 두고 계산에만 쓴다):
@@ -36,6 +36,7 @@
   - 그 외: field=balance, suggestion=null.
 - `DATE_ORDER`(field date): 앞의 해석된 날짜보다 이르다.
 - `DOUBT`(각 field): 모델이 읽기 어렵다고 표시한 칸. 같은 칸에 다른 문제가 있으면 생략. 그 줄이 verified이면 금액 칸의 DOUBT는 생략.
+- `READERS_DIFFER`(각 field): 두 모델이 다르게 읽은 칸. suggestion=다른 모델이 읽은 글자(빈칸이면 null). 같은 칸에 검산 문제가 있으면 생략하고, DOUBT보다 우선한다. 그 줄이 verified이고 다르게 읽은 금액이 한 칸 이하이면 금액 칸은 생략.
 - checked=true면 INVALID_*를 뺀 나머지 문제를 숨긴다.
 금액 제안과 message의 금액은 쉼표 3자리 표기. message는 사용자에게 보일 한국어 한 문장으로, 계산식의 숫자를 포함한다.
 
@@ -45,7 +46,7 @@
 쓰기 요청(POST/PUT/DELETE)은 헤더 `X-Ledger: 1`이 없으면 403. 모든 요청에서 Host가 `127.0.0.1`/`localhost`/`[::1]`(포트 무관)이 아니면 403. CORS는 열지 않는다.
 오류: `{"code","message"}`. 400 `INVALID`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `CONFLICT`, 413 `TOO_LARGE`, 415 `BAD_IMAGE`. 알 수 없는 필드 400. 예상 못 한 오류는 클래스 이름과 스택만 로그에 남기고 500.
 
-- `GET /api/engine` → `{ready, model, message}` Ollama의 모델 목록과 vision 기능을 2초 제한으로 확인.
+- `GET /api/engine` → `{ready, model, message, quick}`(quick=빠른 읽기 모델이 설치됨) Ollama의 모델 목록과 vision 기능을 2초 제한으로 확인.
 - `GET /api/ledgers` → `[{id,title,status,createdAt,summary}]` 최신순. 사진 데이터를 읽지 않는다.
 - `POST /api/ledgers` multipart `photo`, `title`(1~80), `year`(2000~2100), `openingBalance`(선택, 금액 글자) → 202 `Ledger`. JPEG/PNG, 12MB·4천만 화소 이하. 전체를 디코드하기 전에 화소 수를 확인하고, 실제로 디코드되는지도 확인한다.
 - `POST /api/ledgers/sample` → 201 `Ledger`. `classpath:sample/ledger.jpg`와 `sample/ledger.json`(`{title,year,openingBalance,rows}`)으로 READY 장부를 만든다. 모델은 부르지 않는다.
@@ -57,10 +58,16 @@
 - `DELETE /api/ledgers/{id}` → 204. 읽는 중이면 취소하고 지운다.
 - `GET /api/ledgers/{id}/export` → xlsx. READY가 아니거나 줄이 없거나 blocked>0이면 409와 이유.
 
-`Ledger = {id,version,title,year,openingBalance,status,error,progress,createdAt,summary,rows:[Row+issues+verified]}`
+`Ledger = {id,version,title,year,openingBalance,status,error,progress,createdAt,summary,rows:[Row+issues+verified], draft:[Row]}`(draft는 READING 동안의 초안)
 status: `READING`(progress=지금까지 읽은 줄 수, 대기 중이면 null), `READY`, `FAILED`(error=한국어 이유와 할 일). 다시 읽기가 실패·취소됐는데 이전 줄이 있으면 `READY`로 돌아가고 error에 이유를 남긴다. 한 줄도 읽지 못한 결과는 실패로 본다.
 
-## 읽기(모델)
+## 빠른 읽기(초안)와 교차 확인
+- `scripts/get-models.sh`가 받은 ONNX 모델 두 개를 서버 안에서 돌린다. 모델이 없거나 실패하면 이 단계만 건너뛴다.
+- 제목 줄을 찾은 경우에만 표로 만든다. 제목에서 먼 글자, 확신도 0.8 미만인 글자, 빗금을 되살린 날짜는 doubts에 넣는다.
+- 정밀 읽기 결과가 항상 기준이다. 초안과 줄을 맞춰 다르게 읽은 칸만 alternatives에 남기고 값은 바꾸지 않는다. 초안에만 있는 줄은 넣지 않고 줄 수를 error에 알린다.
+- 정밀 읽기가 실패·취소·중단됐을 때 이전 줄이 없으면 초안을 결과로 쓰고, 이전 줄이 있으면 그 줄을 유지한다.
+
+## 정밀 읽기(Ollama)
 - `OLLAMA_URL`(기본 `http://127.0.0.1:11434`), `LEDGER_MODEL`(기본 `qwen4:35b-a3b-64k`). 한 번에 한 장만 읽는 작업 스레드 1개. 전체 제한 10분, 5분 동안 새 글자가 없으면 실패.
 - `POST /api/chat` stream=true, think=false, temperature 0, `format`에 JSON 스키마, `num_predict` 12000. `done_reason`이 length면 실패로 처리하고 일부만 저장하지 않는다.
 - 프롬프트와 스키마는 `resources/reader/prompt.txt`, `resources/reader/schema.json`에 둔다(Claude가 측정해 작성). 응답은 `{"rows":[{"c":[날짜,항목,수입,지출,잔액,메모],"d":[읽기 어려운 칸 번호 0~5]}]}`이고 `c`는 문자열 6개다. 응답 검증에 실패하면 FAILED.

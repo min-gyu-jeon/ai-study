@@ -75,6 +75,8 @@ form.elements.year.value = new Date().getFullYear();
 form.elements.title.value = `${new Date().getMonth() + 1}월 장부`;
 showLedgers().catch((error) => fill($('#ledgers'), h('p', { class: 'error' }, error.message)));
 request('/api/engine').then((engine) => {
-  $('#engine').textContent = engine.ready ? '사진과 장부는 이 컴퓨터에 저장돼요.' : engine.message;
-  $('#engine').classList.toggle('error', !engine.ready);
+  const usable = engine.ready || engine.quick;
+  $('#engine').textContent = engine.ready ? '사진과 장부는 이 컴퓨터에 저장돼요.'
+    : engine.quick ? '지금은 빠른 읽기만 쓸 수 있어요. 읽은 칸을 모두 확인해 주세요.' : engine.message;
+  $('#engine').classList.toggle('error', !usable);
 }).catch(() => {});

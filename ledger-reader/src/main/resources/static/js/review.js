@@ -1,7 +1,7 @@
 import { download, request } from './api.js';
 import { $, fill, h } from './dom.js';
 import {
-  CHAIN_TEXT, FIELDS, MONEY, chainState, editRow, emptyRow, fieldName, fileName, nextIssue, toPayload, won,
+  CHAIN_TEXT, FIELDS, MONEY, chainState, editRow, emptyRow, fileName, fixText, nextIssue, toPayload, won,
 } from './format.js';
 
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -203,7 +203,7 @@ function annotate(row) {
           change(row.key, issue.field, issue.suggestion);
           save().catch(() => {});
         },
-      }, `${fieldName(issue.field)}을 ${issue.suggestion}원으로 고치기`)),
+      }, fixText(issue))),
       canConfirm && h('button', {
         class: 'plain', type: 'button', onclick: () => {
           const index = indexOf(row.key);
@@ -272,11 +272,21 @@ function show(ledger) {
   $('#reread').hidden = reading;
   $('#photo').src ||= `${base}/photo`;
   if (reading) {
-    $('#progress').textContent = ledger.progress ? `${ledger.progress}줄 읽었어요` : '사진을 살펴보고 있어요. 첫 줄이 나오기까지 3분쯤 걸려요.';
+    const drafted = ledger.draft.length > 0;
+    $('#reading-title').textContent = drafted ? '초안을 먼저 보여 드려요' : '사진을 읽고 있어요';
+    $('#progress').textContent = ledger.progress ? `꼼꼼히 다시 읽는 중이에요. ${ledger.progress}줄 읽었어요.`
+      : drafted ? '더 큰 모델이 꼼꼼히 다시 읽고, 두 결과가 다른 칸을 표시해요. 4분쯤 걸려요.' : '사진을 살펴보고 있어요.';
+    $('#cancel').textContent = drafted ? '기다리지 않고 초안으로 시작' : '그만 읽기';
+    $('#draft').hidden = !drafted;
+    if (drafted && !$('#draft tbody').rows.length) {
+      fill($('#draft tbody'), ledger.draft.map((row) => h('tr', {}, FIELDS.map(([field, name]) =>
+        h('td', { class: MONEY.has(field) ? 'money' : null, 'data-name': name }, row[field])))));
+    }
     pollTimer = setTimeout(poll, POLL_DELAY);
   } else if (ledger.status === 'FAILED') {
     $('#failed-text').textContent = ledger.error;
   } else {
+    fill($('#draft tbody'));
     state.rows = ledger.rows.map(withKey);
     state.edits = 0;
     state.saved = 0;

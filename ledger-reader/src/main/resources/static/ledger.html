@@ -24,11 +24,17 @@
   </section>
   <main>
     <section id="reading" hidden>
-      <h2>사진을 읽고 있어요</h2>
+      <h2 id="reading-title">사진을 읽고 있어요</h2>
       <p id="progress" role="status"></p>
       <progress aria-label="읽는 중"></progress>
-      <p class="hint">창을 닫아도 계속 읽어요. 한 장에 4분쯤 걸려요.</p>
+      <p class="hint">창을 닫아도 계속 읽어요.</p>
       <button class="secondary" id="cancel" type="button">그만 읽기</button>
+      <div id="draft" hidden tabindex="0" role="region" aria-label="빠르게 읽은 초안">
+        <table>
+          <thead><tr><th scope="col">날짜</th><th scope="col">항목</th><th scope="col" class="money">수입</th><th scope="col" class="money">지출</th><th scope="col" class="money">잔액</th><th scope="col">메모</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </section>
     <section id="failed" hidden>
       <h2>읽지 못했어요</h2>
