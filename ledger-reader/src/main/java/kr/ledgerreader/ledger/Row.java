@@ -36,6 +36,13 @@ public record Row(String date, String item, String income, String expense, Strin
         return new Row(date, item, income, expense, balance, memo, doubts, checked, readings);
     }
 
+    /** 수입과 지출 칸을 맞바꾼다. 확인할 칸 표시도 금액을 따라간다. */
+    public Row swapAmounts() {
+        var moved = doubts.stream().map(field -> field.equals("income") ? "expense"
+            : field.equals("expense") ? "income" : field).toList();
+        return new Row(date, item, expense, income, balance, memo, moved, checked, alternatives);
+    }
+
     public String get(String field) {
         return switch (field) {
             case "date" -> date;

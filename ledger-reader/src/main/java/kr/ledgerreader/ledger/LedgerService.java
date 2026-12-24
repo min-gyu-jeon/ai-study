@@ -1,12 +1,15 @@
 package kr.ledgerreader.ledger;
 
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import kr.ledgerreader.check.BalanceColumns;
 import kr.ledgerreader.check.CrossCheck;
 import kr.ledgerreader.check.LedgerCheck;
+import kr.ledgerreader.check.SignedAmounts;
 import kr.ledgerreader.common.ApiException;
 import kr.ledgerreader.quick.QuickReader;
 import kr.ledgerreader.reader.VisionModel;
@@ -142,14 +145,26 @@ public class LedgerService {
             if (photo.isEmpty()) {
                 return;
             }
-            var draft = quick.read(photo.get());
+            var draft = SignedAmounts.split(quick.read(photo.get()));
             if (!draft.isEmpty()) {
                 whileReading(id, attempt, ledger -> ledger.draft(json.writeValueAsString(draft)));
             }
-            var rows = visionModel.read(photo.get(), count -> progress(id, attempt, count), cancelled);
+            var precise = SignedAmounts.split(
+                visionModel.read(photo.get(), count -> progress(id, attempt, count), cancelled));
+            String opening = repository.findById(id).map(Ledger::openingBalance).orElse("");
+            var placed = BalanceColumns.place(opening, precise);
+            var rows = placed.rows();
             var compared = CrossCheck.compare(rows, draft);
-            String notice = compared.missed() == 0 ? null
-                : "다른 모델은 %d줄을 더 찾았습니다. 빠진 줄이 없는지 사진과 비교해 주세요.".formatted(compared.missed());
+            var notices = new ArrayList<String>();
+            if (placed.moved() > 0) {
+                notices.add("잔액에 맞춰 %d줄의 금액을 수입과 지출 칸 사이에서 옮겼습니다. 사진과 비교해 주세요."
+                    .formatted(placed.moved()));
+            }
+            if (compared.missed() > 0) {
+                notices.add("다른 모델은 %d줄을 더 찾았습니다. 빠진 줄이 없는지 사진과 비교해 주세요."
+                    .formatted(compared.missed()));
+            }
+            String notice = notices.isEmpty() ? null : String.join(" ", notices);
             whileReading(id, attempt, ledger -> ledger.complete(
                 json.writeValueAsString(draft.isEmpty() ? rows : compared.rows()), notice));
         } catch (CancellationException ex) {

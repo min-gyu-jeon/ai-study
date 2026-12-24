@@ -50,7 +50,7 @@ public final class LedgerCheck {
         boolean negative = number.matches("^[−△▲-].*") || number.startsWith("(") && number.endsWith(")");
         if (number.startsWith("(") && number.endsWith(")")) {
             number = number.substring(1, number.length() - 1);
-        } else if (negative) {
+        } else if (negative || number.matches("^[+＋].*")) {
             number = number.substring(1);
         }
         number = number.replaceFirst("^₩", "").replaceFirst("원$", "");

@@ -3,7 +3,9 @@ package kr.ledgerreader;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import kr.ledgerreader.check.BalanceColumns;
 import kr.ledgerreader.check.CrossCheck;
+import kr.ledgerreader.check.SignedAmounts;
 import kr.ledgerreader.check.LedgerCheck;
 import kr.ledgerreader.ledger.Row;
 import org.junit.jupiter.api.Test;
@@ -118,6 +120,102 @@ class CheckTest {
         var result = CrossCheck.compare(List.of(full("1/2", "회비", "", "100", "")), other);
         assertThat(result.rows().getFirst().alternatives()).isEqualTo(Map.of("date", "1/3", "expense", "110"));
         assertThat(result.missed()).isEqualTo(1);
+    }
+
+    @Test
+    void slashReadAsOneIsNotADifferentDate() {
+        assertThat(differences(full("02/03", "우유", "", "300", "700"), full("02103", "우유", "", "300", "700")))
+            .isEmpty();
+        assertThat(differences(full("12/1", "우유", "", "300", "700"), full("1211", "우유", "", "300", "700")))
+            .isEmpty();
+        assertThat(differences(full("02/03", "우유", "", "300", "700"), full("02108", "우유", "", "300", "700")))
+            .containsOnlyKeys("date");
+    }
+
+    @Test
+    void textPlacedInAnotherColumnIsNotADifferentReading() {
+        var row = new Row("08/03", "포장 매출", "", "300", "3,060,600", "대신닭", List.of(), false);
+        var joined = new Row("", "08103포장매출", "", "300", "", "3,060,600대신탁", List.of(), false);
+        assertThat(differences(row, joined)).isEqualTo(Map.of("memo", "대신탁"));
+        assertThat(differences(full("12/1", "항목", "", "300", ""), full("12/1", "다른 항목", "", "300", "")))
+            .isEqualTo(Map.of("item", "다른 항목"));
+        var noBalance = full("12/1", "리본", "", "2,100", "");
+        var shifted = new Row("12/1", "리본", "", "", "", "2,100", List.of(), false);
+        assertThat(differences(noBalance, shifted)).isEmpty();
+    }
+
+    @Test
+    void moneyInTheOtherMoneyColumnOrWithOtherDigitsStaysDifferent() {
+        assertThat(differences(full("12/1", "우유", "300", "", ""), full("12/1", "우유", "", "300", "")))
+            .isEqualTo(Map.of("income", "", "expense", "300"));
+        var longer = new Row("12/1", "우유", "", "", "700", "1,300", List.of(), false);
+        assertThat(differences(full("12/1", "우유", "", "300", "700"), longer)).containsKey("expense");
+        assertThat(differences(new Row("12/1", "우유", "", "300", "700", "한다", List.of(), false),
+            full("12/1", "우유", "", "300", "700"))).isEqualTo(Map.of("memo", ""));
+    }
+
+    @Test
+    void signedSingleColumnBecomesIncomeAndExpense() {
+        var rows = SignedAmounts.split(List.of(full("5/3", "회비", "+54,000", "", "140,000"),
+            full("5/4", "간식", "", "-13,000", "127,000"), full("5/5", "현수막", "-7,000", "", "120,000")));
+        assertThat(rows).extracting(Row::income).containsExactly("54,000", "", "");
+        assertThat(rows).extracting(Row::expense).containsExactly("", "13,000", "7,000");
+        assertThat(LedgerCheck.run(2026, "86,000", rows).summary().verified()).isEqualTo(3);
+    }
+
+    @Test
+    void singleRefundIsNotTreatedAsSignedLedger() {
+        var refund = List.of(full("5/3", "우유", "", "3,000", ""), full("5/4", "환불", "", "-1,000", ""));
+        assertThat(SignedAmounts.split(refund)).isEqualTo(refund);
+        assertThat(LedgerCheck.amount("+54,000")).isEqualTo(54000);
+        assertThat(LedgerCheck.amount("+-5")).isNull();
+    }
+
+    @Test
+    void realDifferencesAreNotHiddenByAgreeingCells() {
+        assertThat(differences(full("1/2", "우유", "", "300", ""), full("1/2", "우유", "", "-300", "")))
+            .isEqualTo(Map.of("expense", "-300"));
+        assertThat(differences(new Row("1/2", "우유", "", "300", "", "예산 300", List.of(), false),
+            new Row("1/2", "우유", "", "500", "", "예산 300", List.of(), false))).isEqualTo(Map.of("expense", "500"));
+        assertThat(differences(new Row("1/2", "카드", "", "300", "", "취소", List.of(), false),
+            new Row("1/2", "카드", "", "300", "", "카드 취소", List.of(), false))).isEqualTo(Map.of("memo", "카드 취소"));
+        assertThat(differences(full("1/2", "우유", "", "300", ""),
+            new Row("1/2", "우유", "", "800", "", "예산 300", List.of(), false))).containsEntry("expense", "800");
+        assertThat(differences(full("1/2", "우유", "", "300", ""), full("1/2", "우유", "", "300.50", "")))
+            .isEqualTo(Map.of("expense", "300.50"));
+        assertThat(differences(full("1/23", "우유", "", "300", ""), full("123", "우유", "", "300", "")))
+            .containsOnlyKeys("date");
+    }
+
+    @Test
+    void severalRefundsKeepTheirSignAndDoubtsFollowMovedAmounts() {
+        var refunds = List.of(full("5/3", "이월", "", "", "10,000"), full("5/4", "환불", "", "-1,000", "11,000"),
+            full("5/5", "취소", "", "-2,000", "13,000"));
+        assertThat(SignedAmounts.split(refunds)).isEqualTo(refunds);
+        var onePlus = List.of(full("5/3", "이월", "", "", "1,000"), full("5/4", "매출", "+100", "", "1,100"),
+            full("5/5", "환불", "", "-30", "1,130"));
+        assertThat(SignedAmounts.split(onePlus)).isEqualTo(onePlus);
+        var minusOnly = List.of(full("5/3", "회비", "10,000", "", "10,000"),
+            full("5/4", "간식", "", "-1,000", "9,000"), full("5/5", "현수막", "", "-2,000", "7,000"));
+        assertThat(SignedAmounts.split(minusOnly)).extracting(Row::expense).containsExactly("", "1,000", "2,000");
+        var doubted = new Row("5/4", "간식", "-50", "", "", "", List.of("income"), false);
+        assertThat(SignedAmounts.split(List.of(full("5/3", "회비", "+100", "", ""), doubted)).get(1).doubts())
+            .containsExactly("expense");
+    }
+
+    @Test
+    void movesAmountsBetweenColumnsOnlyWhenBalancesProveIt() {
+        var rows = List.of(full("7/5", "포장", "", "45,000", "825,000"), full("7/6", "점심", "", "78,000", "903,000"),
+            full("7/7", "가스비", "", "16,000", "887,000"), full("7/8", "저녁", "", "6,000", "893,000"));
+        var placed = BalanceColumns.place("780,000", rows);
+        assertThat(placed.moved()).isEqualTo(3);
+        assertThat(placed.rows()).extracting(Row::income).containsExactly("45,000", "78,000", "", "6,000");
+        assertThat(placed.rows()).extracting(Row::expense).containsExactly("", "", "16,000", "");
+        assertThat(BalanceColumns.place("", rows)).isEqualTo(new BalanceColumns.Result(rows, 0));
+    }
+
+    private Map<String, String> differences(Row precise, Row other) {
+        return CrossCheck.compare(List.of(precise), List.of(other)).rows().getFirst().alternatives();
     }
 
     private Row full(String date, String item, String income, String expense, String balance) {
