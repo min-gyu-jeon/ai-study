@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>추가 수정비 승인</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/maker.css">
+<script type="module" src="/js/maker.js"></script>
+</head>
+<body>
+<header class="bar"><a class="brand" href="/">추가 수정비 승인</a><button class="plain" id="logout" type="button">로그아웃</button></header>
+<div class="desk">
+  <aside aria-label="프로젝트">
+    <button class="secondary" id="new-project" type="button">새 프로젝트</button>
+    <nav id="projects" aria-label="프로젝트 목록"></nav>
+  </aside>
+  <main id="project"><p class="loading">프로젝트를 불러오고 있어요</p></main>
+</div>
+<dialog id="project-dialog" aria-labelledby="project-title">
+  <form>
+    <h2 id="project-title">새 프로젝트</h2>
+    <label>프로젝트 이름<input name="name" maxlength="80" required placeholder="봄 신제품 홍보 영상"></label>
+    <div class="pair">
+      <label>제작사 이름<input name="studio" maxlength="80" required autocomplete="organization"></label>
+      <label>고객사 이름<input name="client" maxlength="80" required></label>
+    </div>
+    <div class="pair">
+      <label>무료 수정 횟수<input name="freeCount" type="number" min="0" max="100" value="2" required></label>
+      <label>이후 1회당 금액(원)<input name="fee" type="number" min="1" max="100000000" step="1" value="50000" required></label>
+    </div>
+    <label class="check"><input name="vatIncluded" type="checkbox">금액에 부가세가 포함돼 있어요</label>
+    <p class="hint">횟수와 금액은 고객에게 그대로 보이며, 만든 뒤에는 바꿀 수 없어요.</p>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button class="primary" type="submit">프로젝트 만들기</button><button class="plain" type="button" data-close>닫기</button></div>
+  </form>
+</dialog>
+<dialog id="link-dialog" aria-labelledby="link-title">
+  <form method="dialog">
+    <h2 id="link-title">고객에게 보낼 메시지</h2>
+    <label>메신저나 메일에 붙여 넣으세요<textarea name="message" rows="8"></textarea></label>
+    <p class="hint" id="link-hint"></p>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button class="primary" type="button" id="copy">메시지 복사</button><a class="secondary" id="preview" target="_blank" rel="noopener">고객 화면 열기</a><button class="plain" type="submit">닫기</button></div>
+  </form>
+</dialog>
+<dialog id="cancel-dialog" aria-labelledby="cancel-title">
+  <form>
+    <h2 id="cancel-title">이 요청을 취소할까요?</h2>
+    <p id="cancel-text"></p>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button class="danger" type="submit">요청 취소</button><button class="plain" type="button" data-close>그대로 두기</button></div>
+  </form>
+</dialog>
+<p id="toast" role="status"></p>
+</body>
+</html>

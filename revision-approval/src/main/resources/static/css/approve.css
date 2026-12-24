@@ -1,0 +1,24 @@
+body { background: var(--surface); padding: clamp(1.25rem, 5vw, 3.5rem) 1.25rem 3rem; }
+main { width: min(100%, 34rem); margin-inline: auto; display: grid; gap: 2rem; }
+.request { display: grid; gap: .75rem; }
+.from { color: var(--quiet); }
+h1 { font-size: clamp(1.5rem, 6vw, 1.9rem); }
+h2 { font-size: 1.15rem; }
+blockquote { font-size: 1.1rem; white-space: pre-line; padding: 1rem 1.1rem; background: var(--ground); border-radius: .4rem; }
+.price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7rem; }
+.price strong { font-size: clamp(2.5rem, 12vw, 3.5rem); line-height: 1.15; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.price span { color: var(--quiet); }
+.why { display: grid; gap: 1rem; }
+.history summary { min-height: 2.75rem; display: list-item; align-content: center; cursor: pointer; font-weight: 600; }
+.history li { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.history .when { color: var(--quiet); font-size: .9rem; }
+.history .what { grid-row: 2; white-space: pre-line; }
+.history .cost { grid-row: 1 / 3; grid-column: 2; align-self: center; font-weight: 600; }
+.decision { display: grid; gap: 1rem; }
+.decision .primary { min-height: 3.5rem; font-size: 1.1rem; }
+.result { display: grid; gap: .5rem; padding: 1.25rem; border-radius: .4rem; background: var(--ground); }
+.result.yes { background: var(--paid); color: var(--paid-ink); }
+.result.yes .hint { color: inherit; }
+.result h2 { font-size: 1.4rem; }
+.result .note { white-space: pre-line; }
+.notice { display: grid; gap: .75rem; padding-top: 12vh; }

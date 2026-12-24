@@ -1,0 +1,12 @@
+# PostgreSQL로 실행할 때만 사용한다. 비밀번호는 .env의 DB_PASSWORD로 넣는다.
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: revision
+      POSTGRES_USER: revision
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD를 .env에 설정하세요}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["db-data:/var/lib/postgresql/data"]
+volumes:
+  db-data:
