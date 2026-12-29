@@ -1,7 +1,7 @@
 import { download, request } from './api.js';
 import { $, fill, h } from './dom.js';
 import {
-  CHAIN_TEXT, FIELDS, MONEY, chainState, editRow, emptyRow, fileName, fixText, nextIssue, toPayload, won,
+  CHAIN_TEXT, FIELDS, MONEY, amountsText, chainState, editRow, emptyRow, fileName, fixText, headline, nextIssue, otherAmounts, toPayload, won,
 } from './format.js';
 
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -140,6 +140,15 @@ function remove(key) {
   (state.rows[index] ?? state.rows[index - 1]) && focusRow(Math.min(index, state.rows.length - 1), 'item');
 }
 
+/** 사진과 비교해 맞다고 확인한다. 다시 고치면 확인은 풀린다. */
+function confirmRow(key, field) {
+  const index = indexOf(key);
+  state.rows[index] = { ...state.rows[index], checked: true };
+  views.get(key).inputs[field].focus();
+  changed();
+  save().catch(() => {});
+}
+
 function rowView(row) {
   const inputs = {};
   const { key } = row;
@@ -161,11 +170,13 @@ function rowView(row) {
     return h('td', { class: `${field}${MONEY.has(field) ? ' money' : ''}`, 'data-name': name }, input);
   });
   const chain = h('td', { class: 'chain' }, h('span', { class: 'sr' }));
+  const confirmButton = h('button', { class: 'plain confirm', type: 'button', hidden: true, 'aria-label': '사진과 같다고 확인', title: '사진과 같다고 확인', onclick: () => confirmRow(key, 'item') }, '✓');
   const line = h('tr', {}, chain, cells, h('td', { class: 'tools' },
+    confirmButton,
     h('button', { class: 'plain', type: 'button', 'aria-label': '아래에 줄 넣기', title: '아래에 줄 넣기', onclick: () => insertAfter(key) }, '+'),
     h('button', { class: 'plain', type: 'button', 'aria-label': '이 줄 지우기', title: '이 줄 지우기', onclick: () => remove(key) }, '×')));
   const notes = h('tr', { class: 'notes', hidden: true }, h('td', { colspan: 8 }));
-  const view = { line, notes, inputs, chain };
+  const view = { line, notes, inputs, chain, confirmButton };
   views.set(key, view);
   return view;
 }
@@ -188,6 +199,9 @@ function annotate(row) {
       input.removeAttribute('aria-describedby');
     }
   }
+  view.confirmButton.hidden = !row.unverified;
+  const isTotal = row.issues.some((issue) => issue.code === 'TOTAL_ROW');
+  const amounts = otherAmounts(row);
   const canConfirm = row.issues.length > 0 && !row.issues.some((issue) => issue.code.startsWith('INVALID_'));
   const cell = view.notes.firstChild;
   const hadFocus = cell.contains(document.activeElement);
@@ -196,7 +210,19 @@ function annotate(row) {
   fill(cell,
     row.issues.map((issue) => h('p', {}, issue.message)),
     h('div', { class: 'actions' },
-      row.issues.filter((issue) => issue.suggestion).map((issue) => h('button', {
+      isTotal && h('button', { class: 'fix', type: 'button', onclick: () => { remove(row.key); save().catch(() => {}); } }, '이 줄 지우기'),
+      amounts && h('button', {
+        class: 'fix', type: 'button', onclick: () => {
+          for (const [field, value] of Object.entries(amounts)) {
+            view.inputs[field].value = value;
+            change(row.key, field, value);
+          }
+          view.inputs[amounts.income ? 'income' : 'expense'].focus();
+          save().catch(() => {});
+        },
+      }, amountsText(amounts)),
+      row.issues.filter((issue) => issue.suggestion
+        && !(amounts && issue.code === 'READERS_DIFFER' && issue.field in amounts)).map((issue) => h('button', {
         class: 'fix', type: 'button', onclick: () => {
           view.inputs[issue.field].value = issue.suggestion;
           view.inputs[issue.field].focus();
@@ -205,14 +231,8 @@ function annotate(row) {
         },
       }, fixText(issue))),
       canConfirm && h('button', {
-        class: 'plain', type: 'button', onclick: () => {
-          const index = indexOf(row.key);
-          state.rows[index] = { ...state.rows[index], checked: true };
-          view.inputs[row.issues[0].field].focus();
-          changed();
-          save().catch(() => {});
-        },
-      }, '사진과 같아요')));
+        class: 'plain', type: 'button', onclick: () => confirmRow(row.key, row.issues[0].field),
+      }, isTotal ? '합계가 아니라 거래예요' : '사진과 같아요')));
   if (hadFocus && !row.issues.length) view.inputs.item.focus();
 }
 
@@ -247,15 +267,24 @@ $('#zoom').addEventListener('click', () => {
 function showSummary() {
   const { summary } = state.ledger;
   const left = summary.needsReview;
-  $('#headline').textContent = left ? `${left}줄을 확인해 주세요` : summary.rows ? '확인할 곳이 없어요' : '줄이 없어요';
+  $('#headline').textContent = headline(summary);
   $('#verified').textContent = `${summary.rows}줄 중 ${summary.verified}줄은 잔액 계산이 맞아요.`;
   fill($('#sums'), [['수입 합계', summary.income], ['지출 합계', summary.expense], ['마지막 잔액', summary.lastBalance]]
     .map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, won(value)))));
   $('#next').hidden = !left;
   $('#export').className = left ? 'secondary' : 'primary';
   $('#export-hint').textContent = summary.blocked
-    ? `날짜나 금액으로 읽을 수 없는 줄이 ${summary.blocked}개 있어요. 고친 뒤 저장할 수 있어요.`
-    : left ? '확인하지 않은 칸은 엑셀에 노란색으로 표시돼요.' : '';
+    ? `읽을 수 없는 칸이 있거나 합계로 보이는 줄이 ${summary.blocked}개 있어요. 고치거나 지운 뒤 저장할 수 있어요.`
+    : [left && '확인하지 않은 칸은 엑셀에 노란색으로 표시돼요.',
+      summary.unverified && `잔액이 없거나 앞 잔액을 몰라 검산하지 못한 줄이 ${summary.unverified}개 있어요. 사진과 같으면 그 줄의 ✓를 눌러 주세요. 누르지 않으면 엑셀에 ‘검산 못 함’으로 적혀요.`,
+    ].filter(Boolean).join(' ');
+}
+
+/** 읽을 때 생긴 안내. 줄을 고쳐도 남고, 확인했다고 눌러야 사라진다. */
+function showNotice() {
+  $('#notice').hidden = !state.ledger.error;
+  $('#notice p').textContent = state.ledger.error ?? '';
+  $('#restore').hidden = state.ledger.status !== 'READY' || !state.ledger.restorable;
 }
 
 function show(ledger) {
@@ -270,6 +299,7 @@ function show(ledger) {
   $('#failed').hidden = ledger.status !== 'FAILED';
   $('#review').hidden = ledger.status !== 'READY';
   $('#reread').hidden = reading;
+  showNotice();
   $('#photo').src ||= `${base}/photo`;
   if (reading) {
     const drafted = ledger.draft.length > 0;
@@ -297,7 +327,7 @@ function show(ledger) {
     $('#opening').value = ledger.openingBalance;
     renderRows();
     showSummary();
-    say(ledger.error ?? '저장됨', Boolean(ledger.error));
+    say('저장됨');
   }
 }
 
@@ -330,11 +360,32 @@ act('#cancel', async () => show(await request(`${base}/cancel`, { method: 'POST'
 const reread = async () => show(await request(`${base}/read`, { method: 'POST' }));
 act('#retry', reread);
 act('#reread', async () => {
-  if (!confirm('사진을 처음부터 다시 읽을까요? 다 읽으면 지금 표의 내용이 새로 읽은 내용으로 바뀝니다.')) return;
+  if (!confirm('사진을 처음부터 다시 읽을까요? 다 읽으면 새로 읽은 표로 바뀝니다. 지금 표는 하나 보관되어 ‘이전 표로 바꾸기’로 되돌릴 수 있습니다.')) return;
   $('#review').inert = true;
   try {
     if (state.ledger.status === 'READY' && (isDirty() || state.saving)) await save();
     await reread();
+  } finally {
+    $('#review').inert = false;
+  }
+});
+const settle = async () => { if (isDirty() || state.saving) await save(); };
+act('#restore', async () => {
+  $('#review').inert = true;
+  try {
+    await settle();
+    show(await request(`${base}/restore`, { method: 'POST', body: { version: state.ledger.version } }));
+  } finally {
+    $('#review').inert = false;
+  }
+});
+act('#dismiss', async () => {
+  $('#review').inert = true;
+  try {
+    await settle();
+    const { version, error } = await request(`${base}/notice?version=${state.ledger.version}`, { method: 'DELETE' });
+    Object.assign(state.ledger, { version, error });
+    showNotice();
   } finally {
     $('#review').inert = false;
   }
@@ -346,8 +397,8 @@ act('#delete', async () => {
   location.href = '/';
 });
 act('#export', async () => {
-  if (isDirty() || state.saving) await save();
-  const url = URL.createObjectURL(await download(`${base}/export`));
+  await settle();
+  const url = URL.createObjectURL(await download(`${base}/export?version=${state.ledger.version}`));
   h('a', { href: url, download: fileName(state.ledger.title) }).click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 });

@@ -56,8 +56,7 @@ public final class TableLayout {
     }
 
     static boolean transaction(Row row) {
-        return !row.date().replace(" ", "").matches("합계|총계|소계|계")
-            && !row.item().replace(" ", "").matches("합계|총계|소계|계")
+        return !row.total()
             && (!row.date().isBlank() || !row.item().isBlank()
                 || Row.MONEY.stream().anyMatch(field -> !row.get(field).isBlank()));
     }

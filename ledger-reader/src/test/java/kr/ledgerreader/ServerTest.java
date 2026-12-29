@@ -89,7 +89,7 @@ class ServerTest {
             .content(edit(-1, "20"))).andExpect(status().isConflict());
         mvc.perform(put(path).header("X-Ledger", "1").contentType("application/json")
             .content(edit(ready.get("version").asLong(), "20"))).andExpect(status().isOk());
-        var bytes = mvc.perform(get(path + "/export")).andExpect(status().isOk())
+        var bytes = mvc.perform(get(path + "/export").param("version", getLedger(path).get("version").asString())).andExpect(status().isOk())
             .andReturn().getResponse().getContentAsByteArray();
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
             var sheet = book.getSheet("장부");
@@ -106,7 +106,8 @@ class ServerTest {
         var current = getLedger(path);
         mvc.perform(put(path).header("X-Ledger", "1").contentType("application/json")
             .content(edit(current.get("version").asLong(), "?"))).andExpect(status().isOk());
-        mvc.perform(get(path + "/export")).andExpect(status().isConflict());
+        mvc.perform(get(path + "/export").param("version", getLedger(path).get("version").asString()))
+            .andExpect(status().isConflict());
         mvc.perform(delete(path).header("X-Ledger", "1")).andExpect(status().isNoContent());
         mvc.perform(get(path)).andExpect(status().isNotFound());
     }

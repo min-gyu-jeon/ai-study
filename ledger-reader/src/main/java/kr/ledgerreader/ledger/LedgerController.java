@@ -94,6 +94,22 @@ class LedgerController {
             new LedgerInput(input.title(), input.year(), input.openingBalance(), input.rows()));
     }
 
+    record Restore(Long version) {
+    }
+
+    @PostMapping("/ledgers/{id}/restore")
+    LedgerView restore(@PathVariable long id, @RequestBody Restore input) {
+        if (input.version() == null) {
+            throw ApiException.invalid("장부 버전을 입력해 주세요.");
+        }
+        return service.restore(id, input.version());
+    }
+
+    @DeleteMapping("/ledgers/{id}/notice")
+    LedgerView dismissNotice(@PathVariable long id, @RequestParam long version) {
+        return service.dismissNotice(id, version);
+    }
+
     @PostMapping("/ledgers/{id}/read")
     ResponseEntity<LedgerView> read(@PathVariable long id) {
         return ResponseEntity.accepted().body(service.reread(id));
@@ -111,12 +127,12 @@ class LedgerController {
     }
 
     @GetMapping("/ledgers/{id}/export")
-    ResponseEntity<byte[]> export(@PathVariable long id) throws IOException {
-        var data = service.export(id);
+    ResponseEntity<byte[]> export(@PathVariable long id, @RequestParam long version) throws IOException {
+        var data = service.export(id, version);
         String name = data.title().replaceAll("[\\p{C}\\\\/:*?\"<>|]", "_").strip() + ".xlsx";
         var attachment = ContentDisposition.attachment().filename(name, StandardCharsets.UTF_8).build();
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-            .header(HttpHeaders.CONTENT_DISPOSITION, attachment.toString()).body(excel.write(data.check()));
+            .header(HttpHeaders.CONTENT_DISPOSITION, attachment.toString()).body(excel.write(data.check(), data.notice()));
     }
 }

@@ -78,6 +78,30 @@ public class LedgerService {
         });
     }
 
+    LedgerView restore(long id, long version) {
+        return transaction.execute(status -> {
+            var ledger = lock(id);
+            if (!"READY".equals(ledger.status()) || ledger.version() != version || !ledger.restorable()) {
+                throw ApiException.conflict("이전 줄을 복원할 수 없습니다. 장부를 새로고침해 주세요.");
+            }
+            ledger.restore();
+            repository.flush();
+            return view(ledger);
+        });
+    }
+
+    LedgerView dismissNotice(long id, long version) {
+        return transaction.execute(status -> {
+            var ledger = lock(id);
+            if (!"READY".equals(ledger.status()) || ledger.version() != version) {
+                throw ApiException.conflict("장부가 바뀌었거나 읽는 중입니다. 새로고침해 주세요.");
+            }
+            ledger.clearNotice();
+            repository.flush();
+            return view(ledger);
+        });
+    }
+
     synchronized LedgerView reread(long id) {
         var ledger = transaction.execute(status -> {
             var current = lock(id);
@@ -121,16 +145,19 @@ public class LedgerService {
         });
     }
 
-    record ExportData(String title, LedgerCheck.Result check) {
+    record ExportData(String title, LedgerCheck.Result check, String notice) {
     }
 
-    ExportData export(long id) {
+    ExportData export(long id, long version) {
         var ledger = find(id);
+        if (ledger.version() != version) {
+            throw ApiException.conflict("장부가 바뀌었습니다. 새로고침해 주세요.");
+        }
         var check = check(ledger);
         if (!"READY".equals(ledger.status()) || check.rows().isEmpty() || check.summary().blocked() > 0) {
-            throw ApiException.conflict("읽기가 끝난 장부에 줄이 있어야 하며 해석할 수 없는 칸을 먼저 고쳐 주세요.");
+            throw ApiException.conflict("읽기가 끝난 장부에 줄이 있어야 하며 합계 줄이나 해석할 수 없는 칸을 먼저 확인해 주세요.");
         }
-        return new ExportData(ledger.title(), check);
+        return new ExportData(ledger.title(), check, ledger.error());
     }
 
     private void enqueue(Ledger ledger) {
@@ -145,13 +172,13 @@ public class LedgerService {
             if (photo.isEmpty()) {
                 return;
             }
-            var draft = SignedAmounts.split(quick.read(photo.get()));
+            String opening = repository.findById(id).map(Ledger::openingBalance).orElse("");
+            var draft = SignedAmounts.split(opening, quick.read(photo.get()));
             if (!draft.isEmpty()) {
                 whileReading(id, attempt, ledger -> ledger.draft(json.writeValueAsString(draft)));
             }
-            var precise = SignedAmounts.split(
+            var precise = SignedAmounts.split(opening,
                 visionModel.read(photo.get(), count -> progress(id, attempt, count), cancelled));
-            String opening = repository.findById(id).map(Ledger::openingBalance).orElse("");
             var placed = BalanceColumns.place(opening, precise);
             var rows = placed.rows();
             var compared = CrossCheck.compare(rows, draft);
@@ -166,7 +193,7 @@ public class LedgerService {
             }
             String notice = notices.isEmpty() ? null : String.join(" ", notices);
             whileReading(id, attempt, ledger -> ledger.complete(
-                json.writeValueAsString(draft.isEmpty() ? rows : compared.rows()), notice));
+                json.writeValueAsString(draft.isEmpty() ? rows : compared.rows()), notice, hasRows(ledger)));
         } catch (CancellationException ex) {
             // 취소한 쪽에서 이미 상태를 바꿨다.
         } catch (InterruptedException ex) {

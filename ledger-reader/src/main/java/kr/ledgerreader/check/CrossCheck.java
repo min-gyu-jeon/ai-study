@@ -54,7 +54,8 @@ public final class CrossCheck {
     }
 
     private static int substantial(Row row) {
-        return Row.FIELDS.stream().filter(field -> !row.get(field).isBlank()).count() >= 2 ? 1 : 0;
+        boolean multiple = Row.FIELDS.stream().filter(field -> !row.get(field).isBlank()).count() >= 2;
+        return multiple || Row.MONEY.stream().anyMatch(field -> LedgerCheck.amount(row.get(field)) != null) ? 1 : 0;
     }
 
     /** 다른 모델은 글자는 읽어도 칸을 잘못 나누곤 한다. 옆 칸에 붙거나 밀린 글자는 다르게 읽은 것으로 치지 않는다. */

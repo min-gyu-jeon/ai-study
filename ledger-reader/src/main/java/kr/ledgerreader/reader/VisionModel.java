@@ -152,13 +152,10 @@ public class VisionModel {
         }
     }
 
-    private List<Row> decode(String content) {
+    List<Row> decode(String content) {
         try {
             var root = json.readTree(content);
             var rows = root.path("rows");
-            if (rows.isArray() && rows.isEmpty()) {
-                throw new ReadFailure("사진에서 장부 줄을 찾지 못했습니다. 장부가 크게 나오도록 다시 찍어 주세요.");
-            }
             if (root.size() != 1 || !rows.isArray() || rows.size() > 300) {
                 throw malformed();
             }
@@ -184,8 +181,14 @@ public class VisionModel {
                     }
                     fields.add(Row.FIELDS.get(field.asInt()));
                 }
+                if (values.stream().allMatch(String::isBlank)) {
+                    continue;
+                }
                 result.add(new Row(values.get(0), values.get(1), values.get(2), values.get(3), values.get(4),
                     values.get(5), fields, false));
+            }
+            if (result.isEmpty()) {
+                throw new ReadFailure("사진에서 장부 줄을 찾지 못했습니다. 장부가 크게 나오도록 다시 찍어 주세요.");
             }
             return List.copyOf(result);
         } catch (ReadFailure ex) {

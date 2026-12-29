@@ -3,7 +3,9 @@ package kr.ledgerreader.quick;
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
+import ai.onnxruntime.OrtLoggingLevel;
 import ai.onnxruntime.OrtSession;
+import ai.onnxruntime.providers.OrtCUDAProviderOptions;
 import java.awt.Color;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -15,11 +17,18 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Stream;
 
-/** PP-OCR 모델 두 개로 글자 자리를 찾고(find.onnx) 읽는다(read.onnx). */
+/** PP-OCR 모델 두 개로 글자 자리를 찾고(find.onnx) 읽는다(read.onnx). GPU(CUDA 12)에서만 돈다. */
 class WordReader implements AutoCloseable {
+    /** 옆의 나머지 cuDNN 파일은 이 파일이 스스로 찾아 연다. */
+    private static final String CUDNN = "cudnn/libcudnn.so.9";
     private static final int MAX_SIDE = 1600;
     private static final int LINE_HEIGHT = 48;
+    // GPU는 크기가 바뀔 때마다 준비 시간이 든다. 비슷한 폭끼리 묶어 몇 번만 돌린다.
+    private static final List<Integer> BATCH_WIDTHS = List.of(160, 320, 640, 1280, 3200);
+    private static final int BATCH_WIDTH = 10240;
     private static final int MAX_WORDS = 2000;
     private static final float INK = 0.3f;
     private static final float WORD = 0.6f;
@@ -36,8 +45,14 @@ class WordReader implements AutoCloseable {
 
     WordReader(Path directory) throws OrtException, IOException {
         letters = Files.readAllLines(directory.resolve("letters.txt"));
-        try (var options = new OrtSession.SessionOptions()) {
-            options.setIntraOpNumThreads(4);
+        System.load(directory.resolve(CUDNN).toAbsolutePath().toString());
+        try (var gpu = new OrtCUDAProviderOptions(0); var options = new OrtSession.SessionOptions()) {
+            // CUDA를 못 쓰면 여기서 예외가 난다. CPU로 대신 돌리지 않는다.
+            gpu.add("cudnn_conv_algo_search", "HEURISTIC");
+            gpu.add("arena_extend_strategy", "kSameAsRequested");
+            options.addCUDA(gpu);
+            // 크기 계산 같은 작은 연산을 CPU에 둔다는 경고가 매번 나와 오류만 남긴다.
+            options.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR);
             finder = environment.createSession(directory.resolve("find.onnx").toString(), options);
             try {
                 reader = environment.createSession(directory.resolve("read.onnx").toString(), options);
@@ -55,12 +70,14 @@ class WordReader implements AutoCloseable {
     }
 
     static boolean installed(Path directory) {
-        return List.of("find.onnx", "read.onnx", "letters.txt").stream()
+        return List.of("find.onnx", "read.onnx", "letters.txt", CUDNN).stream()
             .allMatch(name -> Files.isRegularFile(directory.resolve(name)));
     }
 
     List<Word> read(BufferedImage photo) throws OrtException {
-        var words = new ArrayList<Word>();
+        var places = new ArrayList<Word>();
+        var lines = new ArrayList<BufferedImage>();
+        var buckets = new TreeMap<Integer, List<Integer>>();
         for (Word place : find(photo)) {
             int left = (int) Math.max(0, place.left());
             int top = (int) Math.max(0, place.top());
@@ -71,19 +88,31 @@ class WordReader implements AutoCloseable {
             }
             var line = scale(photo.getSubimage(left, top, width, height),
                 Math.clamp(Math.round(width * (double) LINE_HEIGHT / height), LINE_HEIGHT, 3200), LINE_HEIGHT);
-            var word = decode(run(reader, line, READ_NORM, READ_NORM), place);
-            if (!word.text().isBlank()) {
-                words.add(word);
+            int bucket = BATCH_WIDTHS.stream().filter(limit -> line.getWidth() <= limit).findFirst().orElseThrow();
+            buckets.computeIfAbsent(bucket, key -> new ArrayList<>()).add(lines.size());
+            places.add(place);
+            lines.add(line);
+        }
+        var words = new Word[lines.size()];
+        for (var bucket : buckets.entrySet()) {
+            int size = Math.max(1, BATCH_WIDTH / bucket.getKey());
+            for (int from = 0; from < bucket.getValue().size(); from += size) {
+                var batch = bucket.getValue().subList(from, Math.min(from + size, bucket.getValue().size()));
+                var output = (float[][][]) run(reader, batch.stream().map(lines::get).toList(), bucket.getKey(),
+                    READ_NORM, READ_NORM);
+                for (int i = 0; i < batch.size(); i++) {
+                    words[batch.get(i)] = decode(output[i], places.get(batch.get(i)));
+                }
             }
         }
-        return words;
+        return Stream.of(words).filter(word -> !word.text().isBlank()).toList();
     }
 
     private List<Word> find(BufferedImage photo) throws OrtException {
         double ratio = Math.min(1, (double) MAX_SIDE / Math.max(photo.getWidth(), photo.getHeight()));
         int width = Math.max(32, (int) Math.round(photo.getWidth() * ratio / 32) * 32);
         int height = Math.max(32, (int) Math.round(photo.getHeight() * ratio / 32) * 32);
-        float[][] ink = ((float[][][][]) run(finder, scale(photo, width, height), FIND_MEAN, FIND_STD))[0][0];
+        float[][] ink = ((float[][][][]) run(finder, List.of(scale(photo, width, height)), width, FIND_MEAN, FIND_STD))[0][0];
         double scaleX = (double) photo.getWidth() / width;
         double scaleY = (double) photo.getHeight() / height;
         var seen = new boolean[height][width];
@@ -142,12 +171,12 @@ class WordReader implements AutoCloseable {
     }
 
     /** CTC: 연달아 나온 같은 글자는 하나로 합치고, 0번(빈칸 신호)은 버린다. */
-    private Word decode(Object output, Word place) {
+    private Word decode(float[][] output, Word place) {
         var text = new StringBuilder();
         double score = 0;
         int count = 0;
         int previous = 0;
-        for (float[] step : ((float[][][]) output)[0]) {
+        for (float[] step : output) {
             int best = 0;
             for (int i = 1; i < step.length; i++) {
                 if (step[i] > step[best]) {
@@ -165,19 +194,27 @@ class WordReader implements AutoCloseable {
             count == 0 ? 0 : score / count);
     }
 
-    private Object run(OrtSession session, BufferedImage image, float[] mean, float[] std) throws OrtException {
-        int width = image.getWidth();
-        int height = image.getHeight();
-        int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
-        var values = FloatBuffer.allocate(3 * pixels.length);
-        // 두 모델 모두 파랑, 초록, 빨강 순서로 학습됐다.
-        for (int channel = 0; channel < 3; channel++) {
-            for (int pixel : pixels) {
-                values.put(((pixel >> 8 * channel & 255) / 255f - mean[channel]) / std[channel]);
+    /** 높이가 같은 그림을 한 번에 돌린다. 폭이 모자란 오른쪽은 학습 때처럼 0으로 채운다. */
+    private Object run(OrtSession session, List<BufferedImage> images, int width, float[] mean, float[] std)
+        throws OrtException {
+        int height = images.getFirst().getHeight();
+        var values = FloatBuffer.allocate(images.size() * 3 * height * width);
+        for (int i = 0; i < images.size(); i++) {
+            var image = images.get(i);
+            int filled = image.getWidth();
+            int[] pixels = image.getRGB(0, 0, filled, height, null, 0, filled);
+            // 두 모델 모두 파랑, 초록, 빨강 순서로 학습됐다.
+            for (int channel = 0; channel < 3; channel++) {
+                for (int y = 0; y < height; y++) {
+                    int start = ((i * 3 + channel) * height + y) * width;
+                    for (int x = 0; x < filled; x++) {
+                        values.put(start + x,
+                            ((pixels[y * filled + x] >> 8 * channel & 255) / 255f - mean[channel]) / std[channel]);
+                    }
+                }
             }
         }
-        values.flip();
-        try (var input = OnnxTensor.createTensor(environment, values, new long[] {1, 3, height, width});
+        try (var input = OnnxTensor.createTensor(environment, values, new long[] {images.size(), 3, height, width});
              var result = session.run(Map.of(session.getInputNames().iterator().next(), input))) {
             return result.get(0).getValue();
         }

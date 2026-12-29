@@ -11,15 +11,46 @@ public final class SignedAmounts {
     private SignedAmounts() {
     }
 
-    public static List<Row> split(List<Row> rows) {
+    public static List<Row> split(String openingBalance, List<Row> rows) {
         var split = rows.stream().map(SignedAmounts::split).toList();
         boolean signed = rows.stream().anyMatch(row -> plus(row.income()) || plus(row.expense()));
-        int gain = verified(split) - verified(rows);
-        return gain > 0 || signed && gain == 0 ? split : rows;
+        int gain = verified(openingBalance, split) - verified(openingBalance, rows);
+        if (gain > 0) {
+            return split;
+        }
+        if (gain < 0 || !signed) {
+            return rows;
+        }
+        boolean mixed = rows.stream()
+            .anyMatch(row -> !row.total() && (unsigned(row.income()) || unsigned(row.expense())));
+        if (!mixed) {
+            return split;
+        }
+        var kept = rows.stream().map(SignedAmounts::keepRefund).toList();
+        return verified(openingBalance, kept) < verified(openingBalance, rows) ? rows : kept;
     }
 
-    private static int verified(List<Row> rows) {
-        return LedgerCheck.run(2000, "", rows).summary().verified();
+    private static boolean unsigned(String value) {
+        return !LedgerCheck.emptyAmount(value) && !plus(value) && !minus(value);
+    }
+
+    private static Row keepRefund(Row row) {
+        var doubts = new java.util.ArrayList<>(row.doubts());
+        if (minus(row.income())) {
+            doubts.add("income");
+        }
+        if (minus(row.expense())) {
+            doubts.add("expense");
+        }
+        if (doubts.size() == row.doubts().size()) {
+            return split(row);
+        }
+        return new Row(row.date(), row.item(), row.income(), row.expense(), row.balance(), row.memo(),
+            doubts, row.checked(), row.alternatives());
+    }
+
+    private static int verified(String openingBalance, List<Row> rows) {
+        return LedgerCheck.run(2000, openingBalance, rows).summary().verified();
     }
 
     private static Row split(Row row) {

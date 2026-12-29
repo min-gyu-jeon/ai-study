@@ -19,10 +19,14 @@ public final class LedgerCheck {
 
     public record CheckedRow(Row source, LocalDate date, Long income, Long expense, Long balance,
                              List<Issue> issues, boolean verified) {
+        public boolean unverified() {
+            return !verified && !source.checked() && issues.isEmpty()
+                && (income != null || expense != null || balance != null);
+        }
     }
 
-    public record Summary(int rows, int verified, int needsReview, int blocked, long income, long expense,
-                          Long lastBalance) {
+    public record Summary(int rows, int verified, int needsReview, int blocked, int unverified, long income,
+                          long expense, Long lastBalance) {
     }
 
     public record Result(List<CheckedRow> rows, Summary summary) {
@@ -95,6 +99,9 @@ public final class LedgerCheck {
         Long previous = amount(openingBalance);
         Long lastBalance = previous;
         for (Row row : rows) {
+            if (!row.checked() && row.total()) {
+                continue;
+            }
             Long income = amount(row.income());
             Long expense = amount(row.expense());
             Long balance = amount(row.balance());
@@ -111,23 +118,56 @@ public final class LedgerCheck {
         var result = new ArrayList<CheckedRow>();
         LocalDate previousDate = null;
         LocalDate lastDate = null;
+        int firstMonth = 0;
+        int currentYear = year;
+        boolean rolledOver = false;
+        boolean firstContent = true;
         boolean explained = false;
-        for (int i = 0; i < rows.size(); i++) {
-            Row row = rows.get(i);
+        int i = 0;
+        for (Row row : rows) {
+            if (!row.checked() && row.total()) {
+                var issue = new Issue("TOTAL_ROW", "item", "합계 줄을 지우거나 거래가 맞으면 확인해 주세요.", null);
+                result.add(new CheckedRow(row, null, null, null, null, List.of(issue), false));
+                continue;
+            }
             var current = calculations.get(i);
-            var next = i + 1 < rows.size() ? calculations.get(i + 1) : null;
+            var next = i + 1 < calculations.size() ? calculations.get(i + 1) : null;
             var issues = new ArrayList<Issue>();
-            LocalDate date = date(row.date(), year, previousDate);
-            previousDate = date;
+            boolean yearChanged = !rolledOver && crossesYear(row.date(), currentYear, firstMonth, lastDate);
+            if (yearChanged) {
+                currentYear++;
+                rolledOver = true;
+            }
+            LocalDate date = date(row.date(), currentYear, previousDate);
             if (date == null && (!repeatDate(row.date()) || !row.date().isBlank())) {
                 issues.add(new Issue("INVALID_DATE", "date", "날짜를 해석할 수 없습니다.", null));
             }
+            if (firstContent && Row.FIELDS.stream().anyMatch(field -> !row.get(field).isBlank())) {
+                firstContent = false;
+                if (row.date().isBlank() && date == null) {
+                    issues.add(new Issue("MISSING_DATE", "date", "첫 줄의 날짜를 입력해 주세요.", null));
+                }
+            }
             if (date != null) {
-                if (lastDate != null && date.isBefore(lastDate)) {
+                if (row.date().strip().matches("\\d{4}.*")) {
+                    rolledOver = false;
+                    if (Math.abs(date.getYear() - year) <= 1) {
+                        currentYear = date.getYear();
+                    }
+                }
+                if (lastDate == null) {
+                    firstMonth = date.getMonthValue();
+                } else if (yearChanged) {
+                    if (currentYear != year) {
+                        issues.add(new Issue("YEAR_CHANGED", "date",
+                            "해가 바뀐 것으로 보고 %d년으로 읽었습니다. 연도를 확인해 주세요.".formatted(currentYear), null));
+                    }
+                } else if (date.isBefore(lastDate)) {
                     issues.add(new Issue("DATE_ORDER", "date", "앞줄의 날짜보다 이릅니다.", null));
                 }
                 lastDate = date;
             }
+            previousDate = date;
             invalidAmount(issues, "income", row.income(), current.income());
             invalidAmount(issues, "expense", row.expense(), current.expense());
             invalidAmount(issues, "balance", row.balance(), current.balance());
@@ -142,10 +182,11 @@ public final class LedgerCheck {
                 boolean surrounded = (i == 0 || calculations.get(i - 1).verified()) && next != null && next.verified();
                 issues.add(mismatch(row, current, explainsNext, surrounded));
             }
-            explained = explainsNext;
+            explained = explainsNext && !row.checked();
             // 두 모델의 금액이 한 칸만 다르면 검산으로 가려진다. 여러 칸이 다르면 양쪽 모두 계산이 맞을 수 있다.
-            boolean settled = verified && Row.MONEY.stream()
-                .filter(field -> !row.alternatives().getOrDefault(field, "").isBlank()).count() <= 1;
+            var differences = Row.MONEY.stream().filter(row.alternatives()::containsKey)
+                .map(row.alternatives()::get).toList();
+            boolean settled = verified && (differences.size() < 2 || differences.stream().allMatch(String::isBlank));
             for (String field : Row.FIELDS) {
                 String other = row.alternatives().get(field);
                 if (other == null && !row.doubts().contains(field) || settled && Row.MONEY.contains(field)
@@ -161,14 +202,27 @@ public final class LedgerCheck {
             }
             result.add(new CheckedRow(row, date, current.income(), current.expense(), current.balance(),
                 List.copyOf(issues), verified));
+            i++;
         }
         var summary = new Summary(rows.size(), (int) result.stream().filter(CheckedRow::verified).count(),
             (int) result.stream().filter(row -> !row.issues().isEmpty()).count(),
             (int) result.stream().filter(row -> row.issues().stream()
-                .anyMatch(issue -> issue.code().startsWith("INVALID_"))).count(),
+                .anyMatch(issue -> issue.code().startsWith("INVALID_") || issue.code().equals("TOTAL_ROW"))).count(),
+            (int) result.stream().filter(CheckedRow::unverified).count(),
             result.stream().mapToLong(row -> zero(row.income())).sum(),
             result.stream().mapToLong(row -> zero(row.expense())).sum(), lastBalance);
         return new Result(List.copyOf(result), summary);
+    }
+
+    /** 연도 없는 날짜가 연말에서 1·2월로 넘어갔는지 본다. 2월 29일도 달을 알 수 있게 윤년으로 해석한다. */
+    private static boolean crossesYear(String value, int year, int firstMonth, LocalDate lastDate) {
+        LocalDate day = date(value, 2000, null);
+        if (day == null || lastDate == null || value.strip().matches("\\d{4}.*")) {
+            return false;
+        }
+        int month = day.getMonthValue();
+        return month <= 2 && firstMonth > month && lastDate.getMonthValue() >= 11
+            && LocalDate.of(year, month, 1).isBefore(lastDate);
     }
 
     /** 앞뒤 잔액이 모두 검산된 줄(surrounded)만 금액 칸이 틀렸다고 본다. 아니면 어느 칸인지 단정할 수 없다. */

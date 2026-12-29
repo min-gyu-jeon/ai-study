@@ -10,7 +10,7 @@
 | 11.27~12.07 | 심전도 이상 탐지, ResNet-50 추론 최적화, 주차면 판별 |
 | 12.14~12.18 | Mingyu AI Studio |
 | 12.23~12.24 | Duet, 추가 수정비 승인 서비스, 손글씨 장부 읽기 앱 |
-| 12.28~12.29 | YOLO26 배 탐지 모델 |
+| 12.28~12.29 | YOLO26 배 탐지 모델, 손글씨 장부 앱 보완 |
 
 ## 11월
 
@@ -134,3 +134,13 @@ YOLO26으로 배 탐지 모델을 학습했다. RTX A6000에서 512 크기, 50�
 코드: [train_ships.py](train_ships.py), [compare_ships.py](compare_ships.py), [detect_ships.py](detect_ships.py), [train_boat_model.py](train_boat_model.py), [review_labels.py](review_labels.py), [watch_training.sh](watch_training.sh), [watch_graph.py](watch_graph.py)
 
 데이터와 가중치는 올리지 않았다. `train_boat_model.py`와 `review_labels.py`는 로컬 데이터 폴더 이름을 그대로 쓰므로, 다른 환경에서는 파일 위쪽의 경로를 바꿔야 한다. 411장을 다시 채점한 코드는 저장소에 없다.
+
+#### 손글씨 장부 앱(ledger-reader) 보완
+Codex가 서버를, Claude가 화면을 맡고 서로 검토했다.
+
+- **틀렸을 수 있는 금액이 경고 없이 엑셀로 나가던 문제를 고쳤다.** 두 모델이 수입과 지출을 반대로 읽은 줄, 검산하지 못한 줄, 합계로 보이는 줄, 해가 바뀌는 날짜를 표시한다. 모두 17개 문제를 고쳤다.
+- 검산하지 못한 줄을 사진과 비교해 확인하는 `✓` 버튼과, 다시 읽기 전 표로 돌아가는 버튼을 추가했다.
+- **초안을 만드는 작은 모델을 CPU에서 GPU로 옮겼다.** 옮기기만 하면 한 장에 3.2초였고, 비슷한 폭의 글자 조각을 묶어 읽게 바꾸니 0.33초가 됐다(예시 장부, 모델만 잰 값). GPU를 쓸 수 없으면 CPU로 대신 돌리지 않고 초안을 건너뛴다.
+- 테스트 95개(서버 86개, 화면 9개)가 통과했다. 실제 사람이 쓴 장부의 정확도는 아직 재지 않았다.
+
+코드: [ledger-reader](ledger-reader)

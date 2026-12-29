@@ -30,6 +30,8 @@ public class Ledger {
     private String rowsJson;
     @Column(columnDefinition = "TEXT")
     private String draftJson;
+    @Column(columnDefinition = "TEXT")
+    private String previousJson;
     @Lob
     private byte[] photo;
     private String photoType;
@@ -51,6 +53,20 @@ public class Ledger {
         year = input.year();
         openingBalance = input.openingBalance();
         this.rowsJson = rowsJson;
+    }
+
+    boolean restorable() {
+        return previousJson != null;
+    }
+
+    void restore() {
+        String current = rowsJson;
+        rowsJson = previousJson;
+        previousJson = current;
+        clearNotice();
+    }
+
+    void clearNotice() {
         error = null;
     }
 
@@ -66,7 +82,8 @@ public class Ledger {
         draftJson = rowsJson;
     }
 
-    void complete(String rowsJson, String notice) {
+    void complete(String rowsJson, String notice, boolean hasRows) {
+        previousJson = hasRows ? this.rowsJson : null;
         this.rowsJson = rowsJson;
         status = "READY";
         error = notice;
@@ -77,7 +94,7 @@ public class Ledger {
     /** 이전에 읽은 줄이 있으면 그 표를, 없으면 빠른 읽기 초안을 쓸 수 있게 둔다. */
     void fail(String reason, boolean hasRows) {
         if (!hasRows && draftJson != null) {
-            complete(draftJson, reason + " 빠르게 읽은 초안을 열었으니 모든 칸을 확인해 주세요.");
+            complete(draftJson, reason + " 빠르게 읽은 초안을 열었으니 모든 칸을 확인해 주세요.", false);
             return;
         }
         status = hasRows ? "READY" : "FAILED";

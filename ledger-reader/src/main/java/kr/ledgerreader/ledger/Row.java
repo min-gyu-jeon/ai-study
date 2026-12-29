@@ -32,6 +32,14 @@ public record Row(String date, String item, String income, String expense, Strin
         this(date, item, income, expense, balance, memo, doubts, checked, Map.of());
     }
 
+    public boolean total() {
+        return totalLabel(date) || totalLabel(item);
+    }
+
+    private static boolean totalLabel(String value) {
+        return value.replaceAll("(?U)\\s", "").matches("합계|총계|소계|누계|계");
+    }
+
     public Row withAlternatives(Map<String, String> readings) {
         return new Row(date, item, income, expense, balance, memo, doubts, checked, readings);
     }
