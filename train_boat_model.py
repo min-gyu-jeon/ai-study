@@ -7,6 +7,7 @@ python train_boat_model.py train-merged  # 합친 데이터로 스몰 모델 GPU
 python train_boat_model.py resume-merged  # 중간에 멈춘 합친 데이터 학습 이어서 하기
 python train_boat_model.py add-ships     # 큰 배 사진 2,000장을 골라 추가 데이터 만들기
 python train_boat_model.py train-ships   # 합친 데이터 + 큰 배 사진으로 스몰 모델 GPU 학습
+python train_boat_model.py train-ships-640 --epochs 100  # 같은 데이터를 640 크기로 GPU 학습
 python train_boat_model.py compare   # 학습이 끝난 모델들과 기존 모델 비교
 """
 import argparse
@@ -34,6 +35,8 @@ MERGED_RUN = "boat-merged-s"
 SHIP_ARCHIVE = ROOT / "data/Ship Detection Merged.v1i.yolo26.zip"
 SHIPS = ROOT / "data/boat-merged-ships"
 SHIPS_RUN = "boat-merged-ships-s"
+LARGE_RUN = "boat-merged-ships-s-640-e100"
+FIXED = ROOT / "data/general-review/general-fixed.txt"  # 라벨을 검수한 일반 사진
 OUTPUT = ROOT / "runs/boat-model-v1-comparison"
 # 원본에는 숫자 이름만 있어 겹치는 사진의 라벨과 샘플을 보고 추정한 이름이다.
 NAMES = ["long cargo ship", "cargo ship A", "cargo ship B", "cruise ship", "passenger ship",
@@ -296,6 +299,20 @@ def train_ships(epochs):
         workers=8, project=str(ROOT / "runs"), name=SHIPS_RUN, exist_ok=False)
 
 
+def train_ships_640(epochs):
+    """boat-merged-ships-s와 이미지 크기, 학습 횟수만 다르다. 원본이 512라 640은 확대한 크기다.
+
+    optimizer=auto는 총 반복이 1만 번을 넘으면 MuSGD로 바뀌므로, 50번 학습 때 자동으로 정해진 값을 그대로 적는다.
+    """
+    require_gpu()
+    from ultralytics import YOLO
+
+    YOLO(str(ROOT / "yolo26s.pt")).train(
+        data=str(SHIPS / "data.yaml"), epochs=epochs, imgsz=640, batch=64, device=0, seed=0,
+        optimizer="AdamW", lr0=0.002, momentum=0.9, warmup_bias_lr=0.0,
+        workers=8, project=str(ROOT / "runs"), name=LARGE_RUN, exist_ok=False)
+
+
 def label_of(image):
     return image.parent.parent / "labels" / f"{image.stem}.txt"
 
@@ -308,7 +325,7 @@ def ground_truth(image):
     return torch.cat([boxes[:, :2] - boxes[:, 2:] / 2, boxes[:, :2] + boxes[:, 2:] / 2], 1)
 
 
-def evaluate(weights, images, skip_buoy):
+def evaluate(weights, images, skip_buoy, imgsz=512):
     """선종을 무시한 배 위치 AP와 신뢰도 0.25에서의 정밀도·재현율."""
     from torchvision.ops import box_iou, nms
     from ultralytics import YOLO
@@ -320,7 +337,7 @@ def evaluate(weights, images, skip_buoy):
     correct, scores, total = [], [], 0
     for start in range(0, len(images), 32):
         batch = images[start:start + 32]
-        results = model.predict([str(p) for p in batch], device=0, imgsz=512, conf=0.001, batch=32,
+        results = model.predict([str(p) for p in batch], device=0, imgsz=imgsz, conf=0.001, batch=32,
                                 classes=keep, max_det=300, verbose=False)
         for path, result in zip(batch, results, strict=True):
             truth = ground_truth(path)
@@ -350,12 +367,16 @@ def evaluate(weights, images, skip_buoy):
 def compare():
     require_gpu()
     rows = []
-    for group in ("general", "new"):
-        images = read_list(OUTPUT / f"{group}.txt")
-        for run in ("combined-extended", RUN, MERGED_RUN, SHIPS_RUN):
+    groups = {"general": OUTPUT / "general.txt", "general-fixed": FIXED, "new": OUTPUT / "new.txt"}
+    for group, listing in groups.items():
+        if not listing.is_file():
+            continue
+        images = read_list(listing)
+        for run in ("combined-extended", RUN, MERGED_RUN, SHIPS_RUN, LARGE_RUN):
             if not (ROOT / "runs" / run / "weights/best.pt").is_file():
                 continue
-            row = [group, run, *evaluate(ROOT / "runs" / run / "weights/best.pt", images, run == RUN)]
+            row = [group, run, *evaluate(ROOT / "runs" / run / "weights/best.pt", images, run == RUN,
+                                         640 if run == LARGE_RUN else 512)]
             print(row)
             rows.append(row)
     with (OUTPUT / "metrics.csv").open("w", newline="") as file:
@@ -366,7 +387,7 @@ def compare():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=("prepare", "train", "merge", "train-merged", "resume-merged", "add-ships", "train-ships", "compare"))
+    parser.add_argument("step", choices=("prepare", "train", "merge", "train-merged", "resume-merged", "add-ships", "train-ships", "train-ships-640", "compare"))
     parser.add_argument("--epochs", type=int, default=50)
     args = parser.parse_args()
     if args.step == "train":
@@ -375,5 +396,7 @@ if __name__ == "__main__":
         train_merged(args.epochs)
     elif args.step == "train-ships":
         train_ships(args.epochs)
+    elif args.step == "train-ships-640":
+        train_ships_640(args.epochs)
     else:
         {"prepare": prepare, "merge": merge, "resume-merged": resume_merged, "add-ships": add_ships, "compare": compare}[args.step]()

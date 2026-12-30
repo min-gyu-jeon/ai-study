@@ -1,0 +1,5 @@
+model,imgsz,frames,large,small,both,detections
+vessel-merged-s,640,109,0,0,0,83
+vessel-merged-s,960,109,0,0,0,51
+boat-merged-ships-s-640-e100,640,109,109,51,51,331
+boat-merged-ships-s-640-e100,960,109,109,58,58,460
