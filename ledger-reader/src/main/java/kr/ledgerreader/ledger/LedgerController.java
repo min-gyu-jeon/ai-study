@@ -5,7 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import kr.ledgerreader.common.ApiException;
 import kr.ledgerreader.export.LedgerExport;
-import kr.ledgerreader.reader.Ollama;
+import kr.ledgerreader.quick.QuickReader;
+import kr.ledgerreader.reader.VisionModel;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -19,13 +20,16 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("/api")
 class LedgerController {
     private final LedgerService service;
-    private final Ollama ollama;
+    private final VisionModel visionModel;
+    private final QuickReader quick;
     private final LedgerExport excel;
     private final ObjectMapper json;
 
-    LedgerController(LedgerService service, Ollama ollama, LedgerExport excel, ObjectMapper json) {
+    LedgerController(LedgerService service, VisionModel visionModel, QuickReader quick, LedgerExport excel,
+                     ObjectMapper json) {
         this.service = service;
-        this.ollama = ollama;
+        this.visionModel = visionModel;
+        this.quick = quick;
         this.excel = excel;
         this.json = json;
     }
@@ -33,9 +37,14 @@ class LedgerController {
     record Update(Long version, String title, int year, String openingBalance, List<Row> rows) {
     }
 
+    /** ready는 정밀 읽기, quick은 빠른 읽기를 쓸 수 있는지다. */
+    record Engine(boolean ready, String model, String message, boolean quick) {
+    }
+
     @GetMapping("/engine")
-    Ollama.Engine engine() {
-        return ollama.engine();
+    Engine engine() {
+        var precise = visionModel.engine();
+        return new Engine(precise.ready(), precise.model(), precise.message(), quick.ready());
     }
 
     @GetMapping("/ledgers")
@@ -85,6 +94,22 @@ class LedgerController {
             new LedgerInput(input.title(), input.year(), input.openingBalance(), input.rows()));
     }
 
+    record Restore(Long version) {
+    }
+
+    @PostMapping("/ledgers/{id}/restore")
+    LedgerView restore(@PathVariable long id, @RequestBody Restore input) {
+        if (input.version() == null) {
+            throw ApiException.invalid("장부 버전을 입력해 주세요.");
+        }
+        return service.restore(id, input.version());
+    }
+
+    @DeleteMapping("/ledgers/{id}/notice")
+    LedgerView dismissNotice(@PathVariable long id, @RequestParam long version) {
+        return service.dismissNotice(id, version);
+    }
+
     @PostMapping("/ledgers/{id}/read")
     ResponseEntity<LedgerView> read(@PathVariable long id) {
         return ResponseEntity.accepted().body(service.reread(id));
@@ -102,12 +127,12 @@ class LedgerController {
     }
 
     @GetMapping("/ledgers/{id}/export")
-    ResponseEntity<byte[]> export(@PathVariable long id) throws IOException {
-        var data = service.export(id);
+    ResponseEntity<byte[]> export(@PathVariable long id, @RequestParam long version) throws IOException {
+        var data = service.export(id, version);
         String name = data.title().replaceAll("[\\p{C}\\\\/:*?\"<>|]", "_").strip() + ".xlsx";
         var attachment = ContentDisposition.attachment().filename(name, StandardCharsets.UTF_8).build();
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-            .header(HttpHeaders.CONTENT_DISPOSITION, attachment.toString()).body(excel.write(data.check()));
+            .header(HttpHeaders.CONTENT_DISPOSITION, attachment.toString()).body(excel.write(data.check(), data.notice()));
     }
 }

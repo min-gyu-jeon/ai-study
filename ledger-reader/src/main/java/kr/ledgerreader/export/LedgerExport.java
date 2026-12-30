@@ -14,6 +14,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class LedgerExport {
     public byte[] write(LedgerCheck.Result check) throws IOException {
+        return write(check, null);
+    }
+
+    public byte[] write(LedgerCheck.Result check, String notice) throws IOException {
         try (var book = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
             var sheet = book.createSheet("장부");
             sheet.createFreezePane(0, 1);
@@ -61,6 +65,8 @@ public class LedgerExport {
                     messages.add("직접 확인");
                 } else if (checked.verified()) {
                     messages.add("검산 맞음");
+                } else if (checked.unverified()) {
+                    messages.add("검산 못 함");
                 }
                 var note = row.createCell(6);
                 note.setCellValue(String.join("\n", messages));
@@ -73,6 +79,11 @@ public class LedgerExport {
                 var cell = total.createCell(col);
                 cell.setCellFormula("SUM(%c2:%c%d)".formatted(letter, letter, index));
                 cell.setCellStyle(moneyStyle);
+            }
+            if (notice != null) {
+                var note = total.createCell(6);
+                note.setCellValue(notice);
+                note.setCellStyle(wrapped);
             }
             book.write(output);
             return output.toByteArray();

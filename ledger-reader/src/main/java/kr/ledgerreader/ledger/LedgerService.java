@@ -1,13 +1,18 @@
 package kr.ledgerreader.ledger;
 
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import kr.ledgerreader.check.BalanceColumns;
+import kr.ledgerreader.check.CrossCheck;
 import kr.ledgerreader.check.LedgerCheck;
+import kr.ledgerreader.check.SignedAmounts;
 import kr.ledgerreader.common.ApiException;
-import kr.ledgerreader.reader.Ollama;
+import kr.ledgerreader.quick.QuickReader;
+import kr.ledgerreader.reader.VisionModel;
 import kr.ledgerreader.reader.ReadQueue;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -24,17 +29,19 @@ public class LedgerService {
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transaction;
-    private final Ollama ollama;
+    private final VisionModel visionModel;
     private final ReadQueue queue;
+    private final QuickReader quick;
 
     LedgerService(LedgerRepository repository, ObjectMapper json, Clock clock, TransactionTemplate transaction,
-                  Ollama ollama, ReadQueue queue) {
+                  VisionModel visionModel, ReadQueue queue, QuickReader quick) {
         this.repository = repository;
         this.json = json;
         this.clock = clock;
         this.transaction = transaction;
-        this.ollama = ollama;
+        this.visionModel = visionModel;
         this.queue = queue;
+        this.quick = quick;
     }
 
     synchronized LedgerView create(LedgerInput input, Photo photo, boolean read) {
@@ -66,6 +73,30 @@ public class LedgerService {
                 throw ApiException.conflict("장부가 바뀌었거나 읽는 중입니다. 새로고침해 주세요.");
             }
             ledger.replace(input, json.writeValueAsString(input.rows()));
+            repository.flush();
+            return view(ledger);
+        });
+    }
+
+    LedgerView restore(long id, long version) {
+        return transaction.execute(status -> {
+            var ledger = lock(id);
+            if (!"READY".equals(ledger.status()) || ledger.version() != version || !ledger.restorable()) {
+                throw ApiException.conflict("이전 줄을 복원할 수 없습니다. 장부를 새로고침해 주세요.");
+            }
+            ledger.restore();
+            repository.flush();
+            return view(ledger);
+        });
+    }
+
+    LedgerView dismissNotice(long id, long version) {
+        return transaction.execute(status -> {
+            var ledger = lock(id);
+            if (!"READY".equals(ledger.status()) || ledger.version() != version) {
+                throw ApiException.conflict("장부가 바뀌었거나 읽는 중입니다. 새로고침해 주세요.");
+            }
+            ledger.clearNotice();
             repository.flush();
             return view(ledger);
         });
@@ -114,16 +145,19 @@ public class LedgerService {
         });
     }
 
-    record ExportData(String title, LedgerCheck.Result check) {
+    record ExportData(String title, LedgerCheck.Result check, String notice) {
     }
 
-    ExportData export(long id) {
+    ExportData export(long id, long version) {
         var ledger = find(id);
+        if (ledger.version() != version) {
+            throw ApiException.conflict("장부가 바뀌었습니다. 새로고침해 주세요.");
+        }
         var check = check(ledger);
         if (!"READY".equals(ledger.status()) || check.rows().isEmpty() || check.summary().blocked() > 0) {
-            throw ApiException.conflict("읽기가 끝난 장부에 줄이 있어야 하며 해석할 수 없는 칸을 먼저 고쳐 주세요.");
+            throw ApiException.conflict("읽기가 끝난 장부에 줄이 있어야 하며 합계 줄이나 해석할 수 없는 칸을 먼저 확인해 주세요.");
         }
-        return new ExportData(ledger.title(), check);
+        return new ExportData(ledger.title(), check, ledger.error());
     }
 
     private void enqueue(Ledger ledger) {
@@ -138,13 +172,33 @@ public class LedgerService {
             if (photo.isEmpty()) {
                 return;
             }
-            var rows = ollama.read(photo.get(), count -> progress(id, attempt, count), cancelled);
-            whileReading(id, attempt, ledger -> ledger.complete(json.writeValueAsString(rows)));
+            String opening = repository.findById(id).map(Ledger::openingBalance).orElse("");
+            var draft = SignedAmounts.split(opening, quick.read(photo.get()));
+            if (!draft.isEmpty()) {
+                whileReading(id, attempt, ledger -> ledger.draft(json.writeValueAsString(draft)));
+            }
+            var precise = SignedAmounts.split(opening,
+                visionModel.read(photo.get(), count -> progress(id, attempt, count), cancelled));
+            var placed = BalanceColumns.place(opening, precise);
+            var rows = placed.rows();
+            var compared = CrossCheck.compare(rows, draft);
+            var notices = new ArrayList<String>();
+            if (placed.moved() > 0) {
+                notices.add("잔액에 맞춰 %d줄의 금액을 수입과 지출 칸 사이에서 옮겼습니다. 사진과 비교해 주세요."
+                    .formatted(placed.moved()));
+            }
+            if (compared.missed() > 0) {
+                notices.add("다른 모델은 %d줄을 더 찾았습니다. 빠진 줄이 없는지 사진과 비교해 주세요."
+                    .formatted(compared.missed()));
+            }
+            String notice = notices.isEmpty() ? null : String.join(" ", notices);
+            whileReading(id, attempt, ledger -> ledger.complete(
+                json.writeValueAsString(draft.isEmpty() ? rows : compared.rows()), notice, hasRows(ledger)));
         } catch (CancellationException ex) {
             // 취소한 쪽에서 이미 상태를 바꿨다.
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        } catch (Ollama.ReadFailure ex) {
+        } catch (VisionModel.ReadFailure ex) {
             whileReading(id, attempt, ledger -> ledger.fail(ex.getMessage(), hasRows(ledger)));
         } catch (RuntimeException ex) {
             var safe = new RuntimeException(ex.getClass().getName());
@@ -182,7 +236,8 @@ public class LedgerService {
     }
 
     private LedgerView view(Ledger ledger) {
-        return LedgerView.from(ledger, check(ledger));
+        var draft = ledger.draftJson() == null ? List.<Row>of() : rows(ledger.draftJson());
+        return LedgerView.from(ledger, check(ledger), draft);
     }
 
     private LedgerCheck.Result check(Ledger ledger) {

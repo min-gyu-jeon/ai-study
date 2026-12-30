@@ -17,6 +17,8 @@ progress { width: min(100%, 22rem); accent-color: var(--link); }
 .summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: .75rem 1.5rem; }
 .summary h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); }
 .summary .hint { width: 100%; }
+#notice:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .7rem .9rem; border-radius: .35rem; background: var(--mark); }
+#notice p { flex: 1 1 18rem; font-weight: 600; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .settings { display: flex; flex-wrap: wrap; gap: 1rem; }
 .settings label { grid-template-columns: auto 1fr; align-items: center; gap: .6rem; }
@@ -34,7 +36,8 @@ td input:focus-visible { outline-offset: -3px; }
 tr.current td { background: #eef6f1; }
 .flag, tr.current .flag { background: var(--mark); box-shadow: inset 0 -3px var(--red); }
 .tools { white-space: nowrap; text-align: right; }
-.tools button { min-width: 2.2rem; padding: 0; text-decoration: none; font-size: 1.2rem; font-weight: 400; color: var(--quiet); }
+.tools .confirm { color: var(--green); font-weight: 700; }
+.tools button { min-width: 1.5rem; padding: 0; text-decoration: none; font-size: 1.2rem; font-weight: 400; color: var(--quiet); }
 
 /* 검산 줄: 잔액이 이어지는 동안 선도 이어지고, 틀린 줄에서 끊긴다 */
 .chain { position: relative; border-bottom-color: transparent; }
@@ -71,6 +74,7 @@ dd { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   .chain::before { top: -.4rem; bottom: calc(-.4rem - 1px); }
   .date { grid-column: 2; } .item { grid-column: 3 / 5; }
   .income { grid-column: 2; } .expense { grid-column: 3; } .balance { grid-column: 4; }
+  .tools button { min-width: 2.2rem; }
   .memo { grid-column: 2 / 4; } .tools { grid-column: 4; display: flex; justify-content: end; align-items: end; }
   #rows td input { padding-inline: .25rem; }
   td[data-name]::before { content: attr(data-name); display: block; padding: .15rem .25rem 0; font-size: .8rem; color: var(--quiet); }
@@ -78,3 +82,13 @@ dd { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   .notes, .notes td { display: block; }
 }
 @media (prefers-reduced-motion: reduce) { progress { display: none; } }
+
+/* 초안은 읽기 전용이라 좁은 화면에서는 옆으로 밀어 본다 */
+#draft { width: 100%; overflow-x: auto; }
+#draft table { display: table; table-layout: auto; min-width: 34rem; }
+#draft thead { position: static; display: table-header-group; clip-path: none; }
+#draft tbody { display: table-row-group; }
+#draft th { width: auto; }
+#draft td { height: 2.4rem; padding: .3rem .45rem; color: var(--quiet); }
+#draft td::before { content: none; }
+#draft .money { text-align: right; font-variant-numeric: tabular-nums; }
